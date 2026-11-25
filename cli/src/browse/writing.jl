@@ -1468,10 +1468,21 @@ function reviewer_action(st::BState, ctrl::Controller, it::Item)
             go(String(l))))
 end
 
-"""Toggle one label, chosen from this item's own plus every label seen."""
+"""Toggle one label, chosen from this item's own and then its repository's.
+
+Not `st.labels`, which is the filter's axis: every label on every row of every
+repository, most of which this one does not have. And it was wrong in the
+other direction too, since a label no row carries was not there to pick."""
 function label_action(st::BState, ctrl::Controller, it::Item)
+    islocal(it) && (st.status = string("nothing to L on - this is ", not_pr(it)); return)
     have = Set(it.labels)
-    all_ = sort(unique(vcat(it.labels, st.labels)); by = l -> (!(l in have), l))
+    names = try
+        Events.repo_labels(it.repo)
+    catch e
+        st.status = string("could not list the labels: ", first(sprint(showerror, e), 120))
+        return
+    end
+    all_ = sort(unique(vcat(it.labels, names)); by = l -> (!(l in have), l))
     opts = [(string(l in have ? "[x] " : "[ ] ", l), l) for l in all_]
     push_view!(ctrl, ChooseView(string("Labels · ", it.ref), "↵ toggles one", opts,
         l -> begin

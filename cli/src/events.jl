@@ -1960,6 +1960,17 @@ function milestones(repo::AbstractString; ttl = 3600.0)
      for m in rows]
 end
 
+"""The names of the labels a repository has, in its own order. Kept as the
+milestones are, and for the same reason."""
+function repo_labels(repo::AbstractString; ttl = 3600.0)
+    key = string("labels:", repo)
+    hit = cache_get(key, ttl)
+    rows = hit === nothing ?
+        String[l["name"] for l in api_paged("/repos/$repo/labels")] : hit[1]
+    hit === nothing && cache_put(key, rows)
+    String[String(l) for l in rows]
+end
+
 """Put the issue or pull request on a milestone, by number; `nothing` takes it
 off whichever it is on."""
 function set_milestone(url::AbstractString, number::Union{Nothing,Int})

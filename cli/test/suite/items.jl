@@ -79,6 +79,33 @@ end
         W.Item(url = "nope", ref = "n#1", repo = "a/b", number = 1, title = "t"), [l]))
 end
 
+@testset "L lists the repository's labels, and nobody else's" begin
+    # It listed the filter's axis: every label on every row of every repository.
+    st = mkstate()
+    ctrl = W.Controller(); ctrl.running = true; push!(ctrl.stack, st)
+    it = fixture_item("yours, open, with a branch and labels")
+    keepdir = W.CACHE_DIR[]; W.CACHE_DIR[] = joinpath(mktempdir(), "cache")
+    try
+        push!(st.labels, "some-other-repo's")
+        # Off the cache here. Two of them no row carries; the item's first is
+        # not among them - renamed within the hour - and is listed anyway,
+        # since it is there to take off.
+        W.cache_put(string("labels:", it.repo),
+                    vcat("aa-unused", it.labels[2:end], "zz-unused"))
+        W.label_action(st, ctrl, it)
+        lv = pop!(ctrl.stack)
+        @test lv isa W.ChooseView
+        @test [o[2] for o in lv.options] == vcat(sort(it.labels), ["aa-unused", "zz-unused"])
+        @test [startswith(o[1], "[x] ") for o in lv.options] ==
+            vcat(trues(length(it.labels)), [false, false])
+        # An adopted branch has nothing on GitHub to label.
+        W.label_action(st, ctrl, W.with(it; url = "local:a/b#topic"))
+        @test length(ctrl.stack) == 1 && startswith(st.status, "nothing to L on")
+    finally
+        W.CACHE_DIR[] = keepdir
+    end
+end
+
 @testset "an item nobody's lane returns" begin
     # A url is not a query, so an issue in a repo nobody watches that does not
     # mention you matches no lane by construction. Importing is the manual way
