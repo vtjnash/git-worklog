@@ -151,7 +151,7 @@ in your name.
 | `I` | import | an item by url; it lands unread |
 | `y` | yank | copy the selection - a drag, or `⇧j`/`⇧k`; `m` gives the mouse back to the terminal |
 | `t` `T` | terminal · agent | a shell · an agent, each a tmux session in the item's worktree. When nothing says which checkout, they ask; a checkout on another branch also asks whether to `gh pr checkout` there first - `y` checks out, as the pane's first command, with the shell or the agent after it, `n` goes in as it is, `w` picks another place. A session already there on another item is taken over, and the pane's title says whose it was. `T` with no agent running asks for a prompt, and `tab` there picks the agent (`[[agent.list]]`) |
-| `"` | worktrees | the worktree list. **`tab` cycles what it shows**: every worktree · the active ones, with a `t` or `T` running · the branches. Each is filed under its pull request or, failing that, the item its sessions were opened on; `h` goes to that item, `a` adopts the branch as an item of yours or gives it back, and `↵` on `+ new worktree` makes one |
+| `"` | worktrees | the worktree list. **`tab` cycles what it shows**: every worktree · the active ones, with a `t` or `T` running · the branches. Each is filed under its pull request or, failing that, the item its sessions were opened on; `h` goes to that item, `a` adopts the branch as an item of yours or gives it back, and `↵` on `+ new worktree` makes one - locked, as every worktree `wl` makes is, so it goes only by `git worktree remove -f -f` |
 | `C` `A` `L` `M` | comment · review · label · merge | comment · send the draft review · toggle a label · merge |
 | `q` | quit | asks first, and about an unsent draft review if there is one |
 

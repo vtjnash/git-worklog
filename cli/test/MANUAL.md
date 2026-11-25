@@ -155,8 +155,8 @@ editor opening on a file; `seq 1 20000`. Pass: the pane survives all four,
 ## 9. `y` on the checkout question, against GitHub
 
 Needs a registered checkout (`wl repos`) with pull requests; each case goes
-through `gh` for real. `t` on the named kind of item; `git worktree remove`
-and `git branch -D` afterwards.
+through `gh` for real. `t` on the named kind of item; `git worktree remove
+-f -f` (they are locked) and `git branch -D` afterwards.
 
 - **a PR into a copy on master**: someone else's PR, head never fetched, the
   main copy on `master`. The question shows `<copy> is on master`, `git

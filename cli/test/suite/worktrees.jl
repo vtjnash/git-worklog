@@ -789,7 +789,7 @@ end
                 for r in W.session_list()
                     W.wtkey(r.worktree) == W.wtkey(dest) && W.mux_kill(r.name)
                 end
-                W.git(main, "worktree", "remove", "--force", dest)
+                W.git(main, "worktree", "remove", "-f", "-f", dest)     # locked
                 @test length(W.worktrees(main)) == 1
                 rm(fail); rm(log)
                 # A path git refuses - a folder that is there and is no

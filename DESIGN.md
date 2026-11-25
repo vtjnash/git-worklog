@@ -1151,6 +1151,12 @@ wrong reaches the screen unless it is corrected before the parse
 - **`git worktree list --porcelain` leads with a bare repository**, as a
   `worktree` line with `bare` under it and no `HEAD`. It is not a checkout;
   `worktrees` drops it, and then no row is `main`.
+- **A worktree made here is locked, and a locked one is never prunable.**
+  The lock (`WT_LOCK`, on the `add`, so there is no moment without it) is
+  against an agent cleaning up: `git worktree remove --force` and `prune`
+  both leave it. The cost is that one deleted by hand stays in `worktree
+  list` with no `prunable` line, so `worktree_entry` asks for a locked one's
+  `.git` itself, and the record goes only by `remove -f -f` or `unlock`.
 - **A session is keyed by its worktree and kind, so `t` and `T` take one
   over from another item, and the takeover has to be loud.** `T` on an item
   whose `running` block was empty landed in another item's agent in the

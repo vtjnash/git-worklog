@@ -110,7 +110,27 @@
         # git refuses the second one, which is what lets the branch list treat
         # a branch as having a place or having none.
         @test_throws W.GitError W.add_worktree!(main, "homeless", joinpath(root, "again"))
-        W.git(main, "worktree", "remove", "--force", made)
+        # Locked as it is made, so nothing tidying up takes it, forced or not;
+        # git's refusal carries the reason.
+        for how in (("remove", made), ("remove", "--force", made))
+            e = try W.git(main, "worktree", how...); nothing catch err; err end
+            @test e isa W.GitError && occursin("made by wl", sprint(showerror, e))
+        end
+        # And one deleted by hand, which git never calls prunable, is no place.
+        rm(made; recursive = true)
+        @test occursin("locked made by wl", W.git(main, "worktree", "list", "--porcelain"))
+        @test !any(w.path == made for w in W.worktrees(main))
+        W.git(main, "worktree", "remove", "-f", "-f", made)
+        made = W.add_worktree_detached!(main, joinpath(root, "main-homeless"))
+        @test any(w.path == made for w in W.worktrees(main))
+        @test_throws W.GitError W.git(main, "worktree", "remove", "--force", made)
+        W.git(main, "worktree", "remove", "-f", "-f", made)
+        for (b, kw) in (("based", (; base = "master")), ("tracking", (; from = "refs/remotes/origin/master")))
+            made = W.add_worktree!(main, b, joinpath(root, "main-" * b); kw...)
+            @test_throws W.GitError W.git(main, "worktree", "remove", "--force", made)
+            W.git(main, "worktree", "remove", "-f", "-f", made)
+            W.git(main, "branch", "--quiet", "-D", b)
+        end
 
         (sw, sb) = W.survey()
         @test length(sw) == 3 && length(sb) == 3

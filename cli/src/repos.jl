@@ -263,7 +263,7 @@ function register_repo!(name::AbstractString, path::AbstractString)
     (path = p, gitdir = gd, matched = any(r -> lowercase(r) == lowercase(name), rs))
 end
 
-"""Worktrees of this repo, skipping ones git calls prunable.
+"""Worktrees of this repo, skipping ones whose folder is gone.
 
 Each is `(path, branch, head, main)`. `branch` is empty on a detached head - a
 real state for a worktree, and one the survey has to show rather than skip -
@@ -295,8 +295,13 @@ function worktrees(path::AbstractString)
     out
 end
 
-"One record of `git worktree list --porcelain`, or `nothing` for a prunable or
-bare one, which is no checkout to show."
+"""One record of `git worktree list --porcelain`, or `nothing` for a prunable or
+bare one, which is no checkout to show.
+
+A locked one whose folder is gone is never called prunable, that being what
+the lock is for, so it is looked for here: every worktree made here is locked
+([`WT_LOCK`](@ref)), and one deleted by hand would otherwise be a place to
+open a shell in for good."""
 function worktree_entry(ls::AbstractVector{<:AbstractString})
     cur, br, hd = String(ls[1][10:end]), "", ""
     for l in ls
@@ -305,6 +310,8 @@ function worktree_entry(ls::AbstractVector{<:AbstractString})
         elseif startswith(l, "HEAD ")
             hd = String(l[6:end])
         elseif startswith(l, "prunable") || l == "bare"
+            return nothing
+        elseif (l == "locked" || startswith(l, "locked ")) && !ispath(joinpath(cur, ".git"))
             return nothing
         end
     end
@@ -370,6 +377,14 @@ function worktree_dest(path::AbstractString, branch::AbstractString)
     joinpath(dirname(m), string(basename(m), "-", replace(branch, "/" => "-")))
 end
 
+"""How every worktree made here is added: locked from the moment it exists, so
+neither `git worktree remove` - with `--force` - nor `prune` takes it. An agent
+tidying up after itself runs both, and the worktree it takes may be another
+agent's, or yours. The reason is what git says in refusing, so it is written
+to whoever is trying."""
+const WT_LOCK = ("worktree", "add", "--quiet", "--lock",
+                 "--reason", "made by wl; ask its owner before removing it")
+
 """Check `branch` out in a new worktree at `at`, and say where it landed.
 
 Only for a branch that is checked out nowhere: git refuses a second worktree on
@@ -394,12 +409,12 @@ function add_worktree!(path::AbstractString, branch::AbstractString, at::Abstrac
                        from::AbstractString = "", base::AbstractString = "")
     dest = abspath(expanduser(String(at)))
     if !isempty(base)
-        git(path, "worktree", "add", "--quiet", "--no-track", "-b", String(branch), dest,
+        git(path, WT_LOCK..., "--no-track", "-b", String(branch), dest,
             String(base))
     elseif isempty(from)
-        git(path, "worktree", "add", "--quiet", dest, String(branch))
+        git(path, WT_LOCK..., dest, String(branch))
     else
-        git(path, "worktree", "add", "--quiet", "--track", "-b", String(branch), dest,
+        git(path, WT_LOCK..., "--track", "-b", String(branch), dest,
             String(from))
     end
     try realpath(dest) catch; dest end
@@ -503,7 +518,7 @@ taken away again on gh's failure, when gh ran here.
 """
 function add_worktree_detached!(path::AbstractString, at::AbstractString)
     dest = abspath(expanduser(String(at)))
-    git(path, "worktree", "add", "--quiet", "--detach", dest)
+    git(path, WT_LOCK..., "--detach", dest)
     try realpath(dest) catch; dest end
 end
 
