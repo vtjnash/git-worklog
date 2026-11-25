@@ -507,13 +507,36 @@ function follow_pane!(v::PaneView, ctrl)
     !batch_prompt!(st, ctrl, s.url)
 end
 
+"""The shell or the agent in the place the session `s` is in: the one that is
+there, or a new one, named and tagged as `s` is, with its item. Off the tags
+and nothing else, so it is an answer where git has none - a worktree that was
+pruned or deleted from under its sessions."""
+function session_beside!(s::Session, items::Vector{Item}, kind::Symbol, ctrl)
+    i = isempty(s.url) ? nothing : findfirst(x -> x.url == s.url, items)
+    num = i !== nothing ? string(items[i].number) :
+          (j = findlast('#', s.item); j === nothing ? "" : s.item[nextind(s.item, j):end])
+    # `@` is the tag for a detached head, which has no name to be called by.
+    branch = s.branch == "@" ? "" : s.branch
+    cmd = kind === :agent ? agent_cmd() : get(ENV, "SHELL", "/bin/sh")
+    title = string(kind === :agent ? "agent  " : "",
+                   isempty(s.item) ? basename(rstrip(s.worktree, '/')) : s.item,
+                   isempty(branch) ? "" : string("  ", branch))
+    was = isempty(ctrl.stack) ? nothing : last(ctrl.stack)
+    r = enter_session(s.worktree, branch, s.item, num, s.url, title, ctrl, kind, (_, _) -> cmd)
+    top = isempty(ctrl.stack) ? nothing : last(ctrl.stack)
+    # Starting work on something is what the clock records, as from the list.
+    top !== was && !isempty(s.url) && touch!(s.url)
+    r
+end
+
 """`^]t` and `^]T`: the shell or the agent in the session's own worktree.
 
 Straight to the place, not through an item: the session is already in a
 checkout, which is the whole answer `item_worktree` would have looked for, so
 nothing is asked and nothing is checked out - and a session opened on a
 worktree with no item has somewhere to go too. Named and tagged as the session
-this was pressed in is, with its item, so the two sit on one row of `"`.
+this was pressed in is ([`session_beside!`](@ref)), so the two sit on one row
+of `"`.
 """
 function pane_session!(v::PaneView, kind::Symbol, ctrl)
     s = pane_session(v)
@@ -522,19 +545,8 @@ function pane_session!(v::PaneView, kind::Symbol, ctrl)
         return :ok
     end
     st = v.beside
-    it = st === nothing || isempty(s.url) ? nothing :
-         (i = findfirst(x -> x.url == s.url, st.all); i === nothing ? nothing : st.all[i])
-    num = it !== nothing ? string(it.number) :
-          (j = findlast('#', s.item); j === nothing ? "" : s.item[nextind(s.item, j):end])
-    cmd = kind === :agent ? agent_cmd() : get(ENV, "SHELL", "/bin/sh")
-    title = string(kind === :agent ? "agent  " : "",
-                   isempty(s.item) ? basename(rstrip(s.worktree, '/')) : s.item,
-                   isempty(s.branch) ? "" : string("  ", s.branch))
-    was = isempty(ctrl.stack) ? nothing : last(ctrl.stack)
-    r = enter_session(s.worktree, s.branch, s.item, num, s.url, title, ctrl, kind, (_, _) -> cmd)
+    r = session_beside!(s, st === nothing ? Item[] : st.all, kind, ctrl)
     top = isempty(ctrl.stack) ? nothing : last(ctrl.stack)
-    # Starting work on something is what the clock records, as from the list.
-    top !== was && !isempty(s.url) && touch!(s.url)
     top isa PaneView && r isa String && (top.child.status = r)
     :ok
 end
@@ -845,8 +857,9 @@ end
 
 `orphan` is a session whose worktree has since been deleted. It is a row rather
 than a hidden entry, because a session nothing can reach is exactly the thing
-you would want told about - it is still holding a process, and `K` is still how
-to be rid of it.
+you would want told about - it is still holding a process. `t` and `T` go into
+the one that is there, and `K` is how to be rid of it. The folder may be there
+still, with only git's record of it gone, and a new one starts in it then.
 """
 struct WorktreeRow
     repo::String
@@ -1382,7 +1395,15 @@ end
 
 "Open a session of `kind` on the row, which may have no item at all."
 function row_session(v::WorktreeView, r::WorktreeRow, ctrl, kind::Symbol)
-    r.orphan && return "that worktree is gone; K removes what is left running"
+    if r.orphan
+        # Git has nothing to say of it, so what runs there says it all: the
+        # session asked for, or any other there for a new one to sit beside.
+        # Listed now and not off the row, which may have outlived them.
+        ss = [s for s in session_list() if !isempty(s.worktree) && wtkey(s.worktree) == r.path]
+        isempty(ss) && return "nothing is running there any more"
+        i = findfirst(s -> s.kind == String(kind), ss)
+        return session_beside!(ss[something(i, 1)], v.items, kind, ctrl)
+    end
     # The same command `T` runs on an item: through a shell, so an alias or a
     # function resolves, and refused nowhere - a name that is not a file on
     # `PATH` is not a name that is not there.

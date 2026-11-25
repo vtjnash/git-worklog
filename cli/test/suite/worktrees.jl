@@ -1481,23 +1481,58 @@ end
             @test isempty(v5.rows[findfirst(r -> r.name == "side", v5.rows)].sessions)
 
             # A session whose worktree has gone is an orphan row rather than a
-            # hidden one: it is still holding a process, and K is still how to
-            # be rid of it.
+            # hidden one: it is still holding a process, which `t` goes into
+            # and K is rid of.
             gone = mktempdir()
             name = W.mux_name(W.SESSION_PREFIX, basename(gone), "master", ""; kind = :shell)
             W.mux_start(name, gone, "sleep 120")
-            W.mux_tag!(name; worktree = gone, kind = :shell, item = "")
+            W.mux_tag!(name; worktree = gone, kind = :shell, item = pr.ref, url = pr.url,
+                       branch = "wip")
             rm(gone; recursive = true)
             v6 = W.worktree_view(items)
             orph = findfirst(r -> r.orphan, v6.rows)
             @test orph !== nothing && v6.rows[orph].name == basename(gone)
+            orphrow = v6.rows[orph]
             @test occursin("gone", unstyled(frame(v6, 120, 24)))
             v6.sel = orph
             # Nothing can be started in a directory that is not there.
+            depth = length(ctrl.stack)
+            W.handle!(v6, Int('T'), ctrl)
+            @test occursin("is gone, and no agent is running", v6.status)
+            @test length(ctrl.stack) == depth
+            # What is running there is, and keeps what it was tagged with.
             W.handle!(v6, Int('t'), ctrl)
-            @test occursin("gone", v6.status)
+            @test last(ctrl.stack) isa W.PaneView
+            pop!(ctrl.stack)
+            s = W.mux_find(gone, :shell)
+            @test (s.item, s.url, s.branch, s.worktree) == (pr.ref, pr.url, "wip", gone)
+            @test occursin("wip", s.name) && W.mux_alive(s.name)
+            W.worktree_reload!(v6)
+            v6.sel = findfirst(r -> r.orphan, v6.rows)
             W.handle!(v6, Int('K'), ctrl)
-            @test W.mux_alive(name) === false
+            @test W.mux_alive(s.name) === false
+            # The folder is there and only git's record of it went: the same,
+            # inside another checkout too, whose branch is not its own.
+            for at in (joinpath(root, "lost"), joinpath(main, "lost"))
+                W.git(main, "worktree", "add", "--quiet", "--detach", at)
+                name = W.mux_name(W.SESSION_PREFIX, "lost", "wip", ""; kind = :shell)
+                W.mux_start(name, at, "sleep 120")
+                W.mux_tag!(name; worktree = at, kind = :shell, item = "", url = "", branch = "wip")
+                at == joinpath(root, "lost") || rm(joinpath(at, ".git"))
+                rm(joinpath(main, ".git", "worktrees", "lost"); recursive = true)
+                @test isdir(at) && !W.is_checkout(at)
+                v7 = W.worktree_view(items)
+                v7.sel = findfirst(r -> r.orphan, v7.rows)
+                W.handle!(v7, Int('t'), ctrl)
+                @test last(ctrl.stack) isa W.PaneView
+                pop!(ctrl.stack)
+                @test W.mux_find(at, :shell).branch == "wip"
+                W.mux_kill(W.mux_find(at, :shell).name)
+                rm(at; recursive = true)
+            end
+            # Its sessions ended while the list was up.
+            @test occursin("nothing is running there",
+                           W.row_session(v6, orphrow, ctrl, :shell))
         end
 
         @test W.handle!(W.worktree_view(items), Int('q'), ctrl) === :pop

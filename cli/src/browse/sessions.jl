@@ -393,12 +393,13 @@ with.
 
 Matched here rather than with a tmux filter expression: a path can contain the
 characters a format string is made of, and a comma in a checkout's name would
-otherwise quietly match nothing.
+otherwise quietly match nothing. By `wtkey`, as the worktree list files them:
+one spelling that differs is a second session in the same place.
 """
 function mux_find(worktree::AbstractString, kind::Symbol, rows = session_list())
-    want, k = String(worktree), String(kind)
+    want, k = wtkey(worktree), String(kind)
     for r in rows
-        r.worktree == want && r.kind == k && return r
+        r.kind == k && !isempty(r.worktree) && wtkey(r.worktree) == want && return r
     end
     nothing
 end
@@ -427,7 +428,10 @@ be reached from a row in the item list and from a row in the worktree list -
 a worktree that has no pull request simply passes neither.
 
 What differs between the kinds is only what gets run when there is nothing
-there yet.
+there yet - which needs a folder to run it in, and is the one thing refused
+when that is gone. A session already there is entered whatever became of the
+place: its program is running, and its tags and what is on its screen are
+all there is left of the work.
 
 `before` is shell text to run in the session ahead of that - a checkout
 the answer to a question asked for ([`checkout_session!`](@ref),
@@ -455,6 +459,10 @@ function enter_session(target::AbstractString, branch::AbstractString,
     top = isempty(ctrl.stack) ? nothing : last(ctrl.stack)
     if found !== nothing && top isa PaneView && top.child.name == found.name
         return string("already in ", found.name)
+    end
+    if found === nothing && !isdir(target)
+        return string(basename(rstrip(String(target), '/')), " is gone, and no ",
+                      kind === :agent ? "agent" : "shell", " is running in it")
     end
     # A new agent is told what to do before it starts, and the rest of this
     # is the answer's: see `AgentPromptView`.
@@ -488,8 +496,9 @@ function enter_session(target::AbstractString, branch::AbstractString,
     # was about, and a copy on some other branch next time is one that has
     # moved since (`item_worktree`, rule 2). With a checkout still to run
     # in the pane, the answer's own word for the branch: git's is the one
-    # the copy is leaving.
-    on = isempty(before) ? String(place_branch(target)) : String(branch)
+    # the copy is leaving. And the caller's where the place is no checkout
+    # any more, since git there has none to give.
+    on = isempty(before) && is_checkout(target) ? String(place_branch(target)) : String(branch)
     mux_tag!(name; worktree = target, kind = kind, item = ref, url = url, branch = on)
     # And on the item's other sessions here: the answer was about the place,
     # not the kind, so the agent left in this copy is told the branch the

@@ -1157,6 +1157,13 @@ wrong reaches the screen unless it is corrected before the parse
   both leave it. The cost is that one deleted by hand stays in `worktree
   list` with no `prunable` line, so `worktree_entry` asks for a locked one's
   `.git` itself, and the record goes only by `remove -f -f` or `unlock`.
+- **A place can go while its sessions run on**, by `rm`, or with the folder
+  left and only git's record of it removed. `"` refused `t` there
+  for a path that was gone while the shell asked for was alive in it
+  (2026-11-25). What is there is entered off its tags (`session_beside!`),
+  which are not rewritten from git where git has no checkout (`is_checkout`:
+  a pruned worktree inside another answers with the other's branch); only a
+  *new* session in a folder that is not there is refused.
 - **A session is keyed by its worktree and kind, so `t` and `T` take one
   over from another item, and the takeover has to be loud.** `T` on an item
   whose `running` block was empty landed in another item's agent in the

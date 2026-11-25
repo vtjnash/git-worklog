@@ -1332,6 +1332,13 @@ function place_branch(path::AbstractString)
     isempty(b) ? "@" : b
 end
 
+"""Is `path` the top of a checkout git knows? Not a folder that is gone, nor
+one whose worktree was pruned from under it - and not one such that happens to
+be inside another checkout, where git answers with *that* one's branch."""
+is_checkout(path::AbstractString) =
+    try; wtkey(strip(git(path, "rev-parse", "--show-toplevel"))) == wtkey(path)
+    catch e; e isa GitError || rethrow(); false; end
+
 "Does `rev` name something in this repo?"
 has_rev(path::AbstractString, rev::AbstractString) =
     try; git(path, "rev-parse", "--verify", "--quiet", string(rev, "^{commit}")); true
