@@ -167,6 +167,19 @@ under *Upstream* here.
 
 ## Reading
 
+- [ ] **The thread lists every action, not only the changes of state.**
+      `activity` (`events.jl`) asks for closed, merged, reopened, draft and
+      ready; it would add labels and milestones put on and taken off, and the
+      rest of the timeline that says something (title, assignment, review
+      requests, the base changed, the head force-pushed or its branch
+      deleted). To read only: none of it joins the wake table. A comment
+      removed is the hard one. GitHub has `CommentDeletedEvent`, but
+      julia#65087 (2026-11-25) has none for an inline reply deleted after it
+      was read, so that has to come from the cached thread against the one
+      fetched. There the deletion took `review_at` back behind `moved_at`,
+      which `movement` dates by the refresh clock: unread, said `reviewed`,
+      with nothing to show for it.
+
 - [ ] **A search match on a url footnote is marked loosely.** The footnote row
       shows an elided form of the url, so the match is placed against text that
       is not what was searched.
