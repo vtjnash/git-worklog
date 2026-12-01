@@ -1909,10 +1909,13 @@ Each of the following returns success and the wrong answer:
   did** (2026-12-01; until then every frame was every row, 2026-10-01).
   The controller keeps a `Screen` (TermInput's `frame_bytes!`): each line's
   row and the bytes it was written as. A line that writes the same bytes is
-  not written; one that changed in at most 5% of the width, and never fewer
-  than four cells, is those cells written over it, a run at a time; the rest
-  are deleted and written again as before - and when more than a quarter of
-  the lines changed, and more than eight, every row is. Tachikoma.jl's
+  not written; one that changed in fewer than 5% of its cells is those
+  cells written over it, a run at a time; the rest are deleted and written
+  again as before - and when more than a quarter of the lines changed, every
+  row is. A screen of fewer than eight lines is every row every frame, and
+  one of fewer than four columns never has a cell written (nor, at 5%, one
+  of twenty or fewer): the floors are on the screen, so a tiny one is the
+  old whole frame and not the edge cases of a diff. Tachikoma.jl's
   diff was weighed against the whole frame on 2026-09-29 and set aside for
   two reasons, and both are answered by where the line falls rather than by
   not diffing. The size: the whole frame was cheap enough locally, but a
