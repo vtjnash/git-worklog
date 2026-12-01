@@ -812,8 +812,8 @@ function run!(ctrl::Controller, root::View)
                     logerror!(e, catch_backtrace(), "viewcursor")
                     nothing
                 end
-                # Only the lines that changed since the last frame, and of
-                # those only the cells, where few did (`frame_bytes!`).
+                # Only the lines that changed since the last frame
+                # (`frame_bytes!`).
                 write(ctrl.term, frame_bytes!(ctrl.screen, rows, title, cur; w, h))
                 dirty = false
             end

@@ -1913,9 +1913,11 @@ Each of the following returns success and the wrong answer:
   row is: the floor is on the screen, so a tiny one is the old whole frame
   and not the edge cases of a diff. Tachikoma.jl's diff was weighed against
   the whole frame on 2026-09-29 and set aside for the size and the links.
-  The size is answered by lines: the whole frame was cheap enough locally,
-  but over ssh it is ~14 kB a key, and a key that moves the cursor changes
-  two lines. The links are answered by never going below a line, since only
+  The size is answered by lines, for the keys that change few: the whole
+  frame was cheap enough locally, but over ssh it is ~14 kB a key. Moving
+  the list's cursor is not one of them - the thread beside it is the new
+  item's, so 29 lines of 40 change - but typing in the composer or marking
+  a row is. The links are answered by never going below a line, since only
   the delete frees an OSC 8 marker in xterm.js (see *The terminal*, "A row
   is drawn by deleting its line"). Cells were written over a line for a day
   where fewer than 5% changed, and taken out: a cell is in the right place
@@ -1935,6 +1937,25 @@ Each of the following returns success and the wrong answer:
   a frame that skipped it would leave it as the pulse did); `suspend` and a
   reattach (`restored!`) forget it all; a resize is a new screen by itself;
   and a theme is every line changed, since each is known by its bytes.
+- **A row is written on a blank line, and its edges are pinned** (2026-12-01).
+  Every row of a frame goes onto a line just deleted and inserted, or
+  erased, so `writerow` with `blank` leaves out what a blank line already
+  is: the spaces at a row's end, and a run inside it that nothing shows
+  (no background, inverse, underline, strike or link over it), as a cursor
+  move to the column after it where the move is shorter. A full frame was
+  37% smaller at 150×40 and 60% at 300×60, on the real corpus. Each edge of
+  a box - a pane's border in TermIFrame's `bordered`, a dialog's, a
+  table's - is `pinned`: when a character before it on the row is one the
+  terminal may draw at another width than `textwidth` (anything outside
+  ASCII, Latin-1, general punctuation and the box-drawing and block
+  characters, or a grapheme of several characters), a move puts the edge at
+  its column. So a comment's emoji drawn a column off moves the rest of its
+  own line in its pane, and not the border and the pane beside it; a
+  skipped run is the same move, and puts what follows it right too. Only
+  after an unsure character, so a row of ASCII is written as it was, and a
+  move before every box character would have been one before every cell of
+  a rule. A terminal that draws East Asian ambiguous characters wide draws
+  the borders wide too, and nothing here repairs that.
 - **The config merges two levels deep, and the login is `@me`.** A deeper
   merge would make `[events] repos` in your file additions to a shared list
   with no way to take one out, and a `[views."name"]` of the same name a
