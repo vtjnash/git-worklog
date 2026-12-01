@@ -1528,7 +1528,9 @@ Each of the following returns success and the wrong answer:
   top view's `pulse`: for the browser, the focused pane's top-right corner,
   lit and quiet by turns, round a saved cursor. Twenty bytes, never a
   frame, and nothing at all when a frame is already due or input is
-  waiting. Over ssh it is traffic, and the gate against adding to a
+  waiting. It names the line it drew on, which the controller's `Screen`
+  then forgets, so the next frame writes that line whole and the corner is
+  the frame's again. Over ssh it is traffic, and the gate against adding to a
   stalled link is `write`'s own back-pressure: the pty is the whole of
   what the kernel shows of the link, it fills once the master stops
   reading (12 kB measured 2026-10-14), and a write to it then blocks the
@@ -1619,7 +1621,10 @@ Each of the following returns success and the wrong answer:
   erase after a row, which the pending wrap had made wrong: after a full row
   xterm.js counts the cursor past the last column and Terminal.app on it,
   where `\e[K` took the right border off every row (2026-09-21). Each row
-  starts with the cursor put at its line, pending or not.
+  starts with the cursor put at its line, pending or not. A line that did
+  not change is not written at all, and one where a few cells did is those
+  cells written over it, never where a link was or will be (*Decisions*, "A
+  frame is what changed").
 - **A hyperlink is not somewhere to write another one.** `linkify` runs on
   the finished rows; when links were escapes, a url inside a comment
   header's OSC 8 payload terminated it early and the row came out 224
@@ -1900,16 +1905,32 @@ Each of the following returns success and the wrong answer:
   it moves anywhere), and the SIGWINCH watch, which is a libuv signal handle,
   an `AsyncCondition` and a task: too large a piece for a widget package
   until it is clear where it belongs (LATER).
-- **No cell diffing; every frame is every row** (2026-10-01). Tachikoma.jl
-  draws only the cells that changed, and was weighed against `frame_bytes`
-  (2026-09-29): at this screen's size one synchronized write of the whole
-  frame is already cheap, so a diff saves nothing that is felt. And a diff
-  only ever overwrites, so it never frees an OSC 8 link's marker (see "A row
-  is drawn by deleting its line"): it leaks more slowly than redrawing in
-  place did, once per link that changes rather than once per frame, but a
-  scrolled thread changes every link on every step, and nothing on the
-  alternate screen trims them. Freeing them would mean deleting every line
-  whose links changed, which is most of what the diff was there to skip.
+- **A frame is what changed: the lines, and in a line the cells, where few
+  did** (2026-12-01; until then every frame was every row, 2026-10-01).
+  The controller keeps a `Screen` (TermInput's `frame_bytes!`): each line's
+  row and the bytes it was written as. A line that writes the same bytes is
+  not written; one that changed in at most 5% of the width, and never fewer
+  than four cells, is those cells written over it, a run at a time; the rest
+  are deleted and written again as before - and when more than a quarter of
+  the lines changed, and more than eight, every row is. Tachikoma.jl's
+  diff was weighed against the whole frame on 2026-09-29 and set aside for
+  two reasons, and both are answered by where the line falls rather than by
+  not diffing. The size: the whole frame was cheap enough locally, but a
+  key that moves the cursor changes two lines, and over ssh a frame is
+  ~14 kB a key. The links: a diff only ever overwrites, and only a delete
+  frees an OSC 8 marker in xterm.js (see *The terminal*, "A row is drawn by
+  deleting its line") - so a run that would write a link or over one is the
+  line deleted instead, and a link elsewhere on a patched line is not
+  written again, which is what leaves no marker. A scrolled thread changes
+  most lines and is every row, as before. **What the screen knows, it must
+  be told it no longer does**: the pulse names the line it drew on and the
+  controller forgets it (the corner is not a change of the frame's, and a
+  frame that skipped it would leave it as the pulse did); `suspend` and a
+  reattach (`restored!`) forget it all; a resize is a new screen by itself;
+  and a theme is caught line by line, since a line is patched only while
+  its old row still writes the bytes it was written as. Verbatim pieces -
+  a pane's child - are never patched: their cells are escapes nothing here
+  reads.
 - **The config merges two levels deep, and the login is `@me`.** A deeper
   merge would make `[events] repos` in your file additions to a shared list
   with no way to take one out, and a `[views."name"]` of the same name a

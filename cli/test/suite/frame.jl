@@ -1026,17 +1026,19 @@ end
     W.render_frame(st, 160, 50)
     L = W.layout(160, 50, st.nmeta)
     corner = string(TermInput.boxstyle().top.right)
-    lit = W.pulse(st, 160, 50, true)
+    line, lit = W.pulse(st, 160, 50, true)
+    @test line == L.ly
     @test startswith(lit, string("\e7\e[", L.ly, ";", L.lx + L.lw - 1, "H")) && endswith(lit, "\e8")
     @test occursin(corner, lit) && length(lit) < 64
-    quiet = W.pulse(st, 160, 50, false)
+    quiet = last(W.pulse(st, 160, 50, false))
     @test quiet != lit && occursin(corner, quiet)
     @test faceon(TermInput.CHROME[].strong, lit) && faceon(TermInput.CHROME[].quiet, quiet)
     # And it is the cell the frame drew there, so the two agree.
     line = split(ansi(W.render_frame(st, 160, 50)), "\n")[L.ly]
     @test collect(unstyled(line))[L.lx + L.lw - 1] == only(corner)
     st.focus = :detail
-    @test startswith(W.pulse(st, 160, 50, true),
+    @test first(W.pulse(st, 160, 50, true)) == L.ry
+    @test startswith(last(W.pulse(st, 160, 50, true)),
                      string("\e7\e[", L.ry, ";", L.rx + L.rw - 1, "H"))
     # Nowhere to put one on a view that has none.
     @test W.pulse(W.HelpView(), 160, 50, true) === nothing

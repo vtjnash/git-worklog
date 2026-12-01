@@ -382,7 +382,8 @@ end
 and one turn is most of what it compiles: the event to the view on top
 through `safe_dispatch!`, a `:pop` taken off the stack, `settle_all!`, the
 background work adopted by `onwake!`, and the frame through `safe_render`
-and `frame_bytes`. A key that opens a dialog is then answered by the dialog,
+and `frame_bytes!` against the controller's screen, so a frame of a few
+changed lines is compiled as well as the first. A key that opens a dialog is then answered by the dialog,
 which is why this goes through the stack and not straight to the browser.
 
 `drain_fetches!` before the wake, so the load a key started has landed by
@@ -401,7 +402,8 @@ function step!(ctrl, ev; w = 170, h = 50)
     Worklog.drain_fetches!()
     top = last(ctrl.stack)
     Worklog.onwake!(top, ctrl)
-    Worklog.frame_bytes(Worklog.safe_render(top, w, h), "", Worklog.viewcursor(top, w, h); h)
+    Worklog.frame_bytes!(ctrl.screen, Worklog.safe_render(top, w, h), "",
+                         Worklog.viewcursor(top, w, h); w, h)
     nothing
 end
 

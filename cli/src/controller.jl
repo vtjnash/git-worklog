@@ -25,7 +25,7 @@ and each is explained where it is defined.
     onraw!(v, bytes, ctrl) -> Symbol   those bytes, for a view that asked
     onpaste!(v, text, ctrl) -> Symbol  a bracketed paste, as text; ignored by default
     viewcursor(v, w, h)                where the terminal's cursor goes, or nothing
-    pulse(v, w, h, on) -> String | nothing  one cell that says the loop is alive, once a second
+    pulse(v, w, h, on) -> (line, bytes) | nothing  one cell that says the loop is alive, once a second
     viewtitle(v) -> String | nothing   what the terminal's title bar says while this is on top
     isdialog(v) -> Bool                a question to answer, or a place to be
     closeview!(v)                      let go of whatever it owns
@@ -80,6 +80,9 @@ the pulse is twenty bytes, and it goes nowhere when a frame is due anyway
 (`run!`). The browser's is the top-right corner of the pane that has the
 keys, in the lit chrome on one tick and the quiet on the next
 (`pulse(::BState, ...)`); a hosted pane's child is its own sign of life.
+It says which line it is on, which the controller's `Screen` then no
+longer knows: the next frame writes that line whole, corner and all, where
+it would otherwise have taken the cell for the one it drew.
 """
 pulse(::View, ::Int, ::Int, ::Bool) = nothing
 
@@ -292,9 +295,10 @@ mutable struct Controller
     title::String               # what the terminal's title bar was last told
     woken::Bool                 # a `WakeEvent` is on `events` and not yet taken
     pulsed::Bool                # and a `PulseEvent`, the same
+    screen::Screen              # what the frames so far left on the terminal
 end
 Controller(term::HeldTerminal = HeldTerminal(stdin, stdout)) =
-    Controller(term, Channel{Any}(64), nothing, View[], false, "", false, false)
+    Controller(term, Channel{Any}(64), nothing, View[], false, "", false, false, Screen())
 
 """Called from a background task to ask for a redraw once its work has landed.
 
@@ -490,6 +494,9 @@ function restored!(ctrl::Controller, ev)
     rest = ev isa FocusEvent ? ev.rest : ev isa LegacyMouseEvent ? ev.rest : nothing
     rest === nothing && return ev
     rearm_mouse!(ctrl)
+    # And the screen redrawn whole: what a terminal replays is its own copy,
+    # and the cells the next frame would leave alone are taken from it.
+    forget!(ctrl.screen)
     isempty(rest) ? nothing : scheme_in(rest)
 end
 
@@ -573,6 +580,9 @@ function suspend(f, ctrl::Controller)
     try
         suspend(f, ctrl.term)
     finally
+        # The child had the screen, and the alternate one was left: nothing
+        # on it is what the last frame wrote.
+        forget!(ctrl.screen)
         # And asked again: the scheme may have changed while it was away.
         write(ctrl.term, scheme_reports(true))
     end
@@ -760,6 +770,8 @@ function run!(ctrl::Controller, root::View)
     # terminal that does not know the question says nothing at all.
     write(ctrl.term, scheme_reports(true))
     ctrl.running = true
+    # A new alternate screen, which no frame has drawn on.
+    ctrl.screen = Screen()
     unwatch_winch = watch_winch!(ctrl)
     # One event per `arm!`, parked between them, which is what lets `suspend`
     # hand stdin to a child. Whatever ends the reading - EOF because the
@@ -800,7 +812,9 @@ function run!(ctrl::Controller, root::View)
                     logerror!(e, catch_backtrace(), "viewcursor")
                     nothing
                 end
-                write(ctrl.term, frame_bytes(rows, title, cur; h))
+                # Only the lines that changed since the last frame, and of
+                # those only the cells, where few did (`frame_bytes!`).
+                write(ctrl.term, frame_bytes!(ctrl.screen, rows, title, cur; w, h))
                 dirty = false
             end
             # Arm only when the previous event is fully handled. A wakeup does
@@ -837,13 +851,16 @@ function run!(ctrl::Controller, root::View)
                 if !dirty && !input_waiting(ctrl.term)
                     h, w = displaysize(ctrl.term)
                     on = !on
-                    bytes = try
+                    p = try
                         pulse(v, w, h, on)
                     catch e
                         logerror!(e, catch_backtrace(), "pulse")
                         nothing
                     end
-                    bytes === nothing || write(ctrl.term, bytes)
+                    if p !== nothing
+                        forget!(ctrl.screen, first(p))
+                        write(ctrl.term, last(p))
+                    end
                 end
                 continue
             elseif ev isa ResizeEvent

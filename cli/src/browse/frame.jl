@@ -328,14 +328,16 @@ not change, and a reader who is not looking for it sees nothing.
 The pane is the list's box or the detail's, by `focus`, at the geometry the
 last frame was drawn at - `layout` over the same `nmeta` - which is the one
 place the corner can be; a frame drawn since puts the corner back in the lit
-chrome, which is the `on` state, and the next tick takes it from there.
+chrome, which is the `on` state, and the next tick takes it from there. The
+line goes with the bytes, since the frame after has to know to write it: it
+writes only what changed, and the corner is not a change of the frame's.
 """
 function pulse(st::BState, w::Int, h::Int, on::Bool)
     L = layout(w, h, st.nmeta)
     row, col = st.focus === :detail ? (L.ry, L.rx + L.rw - 1) : (L.ly, L.lx + L.lw - 1)
     chrome = TermInput.CHROME[]
     cell = faced(string(TermInput.boxstyle().top.right), on ? chrome.strong : chrome.quiet)
-    string("\e7\e[", row, ";", col, "H", sprint(print, cell; context = :color => true), "\e8")
+    (row, string("\e7\e[", row, ";", col, "H", sprint(print, cell; context = :color => true), "\e8"))
 end
 
 """The background a header row is drawn on, or the empty face.
