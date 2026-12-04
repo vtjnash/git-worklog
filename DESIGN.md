@@ -1786,6 +1786,17 @@ Each of the following returns success and the wrong answer:
 - `read = ""` is a key present and empty - said unread - which `get_field`
   tells from an absent one. That is what lets a backlog row be marked unread
   and stay so.
+- **The refresh reads `local.toml` once the network is done, and writes off
+  that read before it yields.** It runs on a task in the browser (see
+  Processes), so a minute of lanes, poll and asks is a minute of keys landing
+  in the file. It used to read the file at the start and settle the snoozes
+  at the end: `e` on julia#63625's woken snooze, mid-refresh, ended the
+  snooze and stamped it read, and the refresh wrote `done = ""` back over
+  it from the old read (2026-12-03). Collecting may read the file to choose
+  what to ask; only the apply step's read - `state`, then
+  `adopt_pull_requests!` and `settle_snoozes!` with nothing yielding between
+  - decides a write. `set_fields` moving written keys to the end of the
+  block is what told the order of the two writes apart.
 
 ### Buildkite
 

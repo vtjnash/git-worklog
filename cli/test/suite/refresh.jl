@@ -469,7 +469,7 @@ end
     @test kept["moved_at"] == "2026-09-10T10:00:00Z" && kept["new"] == false
     @test kept["their_head"] == "abc" && kept["fetched_at"] == "2026-09-10T10:01:00Z"
     @test isempty(W.change_of(J(row), kept))
-    @test kept["slept"] == false
+    @test !haskey(kept, "slept")                # `settle_snoozes!` says that, not this
     # The key that moved it is kept beside the stamp. A row from before there
     # was one has none to keep, and is caught up off the stamp: here the head's
     # time is the stamp, so it was the push.
@@ -584,14 +584,10 @@ end
     still = W.kept_row(J(pushed))
     W.derive!(still, J(pushed), Dict{String,Any}(), cfg, at)
     @test still["moved_at"] == "2026-09-12T09:00:00Z" && still["moved_by"] == "their_head"
-    # A hand-typed snooze with no done stamp is reported for stamping, once
-    # for all of them, by the caller.
-    W.derive!(kept, J(row), Dict{String,Any}("snooze" => "2026-09-20"), cfg, at)
-    @test kept["slept"] == true && kept["woken"] == false
-    # And one whose wake has passed is reported for writing down as unread,
-    # the snooze gone, the same way.
+    # And it writes nothing about a snooze, nor says what to: that is
+    # `settle_snoozes!`, off a read of its own.
     W.derive!(kept, J(row), Dict{String,Any}("snooze" => "2026-09-01", "done" => "2026-09-10T10:00:00Z"), cfg, at)
-    @test kept["slept"] == false && kept["woken"] == true
+    @test !haskey(kept, "slept") && !haskey(kept, "woken")
 end
 
 @testset "a woken snooze is over: unread implies no snooze" begin
@@ -636,6 +632,49 @@ end
         @test W.seen_of(it, m(W.DateTime(2026, 9, 10))) === :unread
         # And the wake is remembered, so the pane can say what woke it.
         @test W.get_field(u, "last_snooze") == "2026-09-05T00:00:00Z"
+        # **A mark made while the refresh is on the network stands.** The
+        # browser runs it on a task and takes keys meanwhile: `e` on the
+        # woken row ends the snooze and stamps it read, and the refresh's
+        # "woken: unread" was decided off a read from before - julia#63625,
+        # 2026-12-03, done twice and unread both times. The poll is the
+        # network here, and the key lands in it.
+        W.set_done_mark(u, "2026-09-01T00:00:00Z", "cafe")
+        W.set_fields(u, ["snooze" => "2026-09-05T00:00:00Z"])
+        pressed = (a...) -> begin
+            W.set_done_mark(u, "2026-09-01T00:00:00Z", "cafe")
+            W.set_fields(u, W.end_snooze("2026-09-05T00:00:00Z"))
+            Any[]
+        end
+        @test W.refresh(String[], W.DateTime(2026, 9, 10); io = IOBuffer(), search = srch,
+                        fetch_url_map = x -> W.OrderedDict{String,Any}(), poll = pressed,
+                        open_list = (a...; kw...) -> []) == 0
+        @test W.mark_at(u, "done") == "2026-09-01T00:00:00Z" && W.get_field(u, "snooze") === nothing
+        @test W.seen_of(it, m(W.DateTime(2026, 9, 10))) === :done
+        # And the other way: a snooze put on while it ran, already run out, is
+        # woken off the file as it stands at the end, not as it stood at the start.
+        W.set_fields(u, ["last_snooze" => nothing])
+        snoozed = (a...) -> (W.set_fields(u, ["snooze" => "2026-09-05T00:00:00Z"]); Any[])
+        @test W.refresh(String[], W.DateTime(2026, 9, 10); io = IOBuffer(), search = srch,
+                        fetch_url_map = x -> W.OrderedDict{String,Any}(), poll = snoozed,
+                        open_list = (a...; kw...) -> []) == 0
+        @test W.mark_at(u, "done") == "" && W.get_field(u, "snooze") === nothing
+        @test W.get_field(u, "last_snooze") == "2026-09-05T00:00:00Z"
+        # What it settles, and how: one put away by hand with no stamp is
+        # stamped; one woken is said unread, even filed with no stamp.
+        v, f = "https://github.com/o/r/pull/8", "https://github.com/o/r/pull/9"
+        W.set_fields(v, ["snooze" => "2026-09-20T00:00:00Z"])
+        W.set_fields(f, ["snooze" => "2026-09-05T00:00:00Z", "archived" => "2026-09-01T00:00:00Z"])
+        state = W.load_state()
+        @test W.settle_snoozes!(state, [v, f, "https://github.com/o/r/pull/404"],
+                                W.DateTime(2026, 9, 10)) == (1, 1)
+        @test W.mark_at(v, "done") == "2026-09-10T00:00:00Z" && state[v]["done"] == W.mark_at(v, "done")
+        @test W.get_field(v, "snooze") == "2026-09-20T00:00:00Z"
+        @test W.mark_at(f, "done") == "" && W.get_field(f, "snooze") === nothing
+        @test !haskey(state[f], "snooze") && state[f]["last_snooze"] == "2026-09-05T00:00:00Z"
+        gone = Pair{String,Any}[k => nothing for k in ("snooze", "done", "archived", "last_snooze", "touched")]
+        W.set_blocks!([v => gone, f => gone])
+        @test W.load_state() |> st -> !haskey(st, v) && !haskey(st, f)
+        W.set_done_mark(u, "2026-09-01T00:00:00Z", "cafe")
         # `e` on a woken row the refresh has not reached: read, the snooze
         # gone; `z` puts it back, and the row is unread again for the wake.
         W.set_done(u, "2026-09-01T00:00:00Z")

@@ -331,20 +331,6 @@ function mark_unread(urls)
     length(named)
 end
 
-"""Write down that these items' snoozes have run out: said unread, the
-snooze gone, the head kept, and `last_snooze` the wake - `url => wake`
-pairs, so a snooze typed by hand is remembered the way `s` and `wl snooze`
-remember theirs. The refresh's, once for all of them; see `derive!`.
-Answers how many."""
-function mark_woken(woke)
-    ups = OrderedDict{String,Any}()
-    for (u, w) in woke
-        ups[String(u)] = ["done" => "", "snooze" => nothing, "last_snooze" => String(w)]
-    end
-    isempty(ups) || set_blocks!(collect(ups))
-    length(ups)
-end
-
 """The keys that remember a snooze being put on: the done stamp it writes,
 `stamped`, and the one it writes over, `before` - the raw value, so `nothing`
 (the floor answers) stays absent and `""` (unread) stays said. Read back by
@@ -365,16 +351,16 @@ snoozes_map() = field_map("last_snooze")
 on such a row drops the snooze with the stamp it writes, or the stamp - the
 last movement, under the wake - would leave the row unread whatever was
 pressed. The refresh writes the same down for every woken row it sees
-(`mark_woken`); this is for the marks that fire before it has."""
+(`settle_snoozes!`); this is for the marks that fire before it has."""
 woken_by(url::AbstractString, wakes::AbstractDict, at::DateTime) =
     (w = get(wakes, String(url), nothing); w !== nothing && String(w) <= stamp(at))
 
 """Record that these items have been seen up to `at`.
 
-The stamp only. This is `wl done` over the whole unread lane and the refresh
-putting a batch to sleep - neither of which knows what you were looking at, so
-neither writes `done_head`, and an item that carries one from the last time you
-actually opened it keeps it.
+The stamp only, for a batch that does not know what you were looking at, so
+it writes no `done_head`, and an item that carries one from the last time you
+actually opened it keeps it. The refresh stamping a snooze put away by hand
+writes the same (`settle_snoozes!`), in its own one write.
 """
 mark_done(urls, at::DateTime) = set_marks!(urls, "done", stamp(at))
 

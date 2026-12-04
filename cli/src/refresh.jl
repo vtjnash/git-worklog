@@ -1037,6 +1037,64 @@ function reconcile_drafts!(gone, ask = url -> Events.review_state(url; ttl = 0.0
 end
 
 """
+    settle_snoozes!(state, urls, at) -> (slept, woke)
+
+What a refresh writes down about the snoozes and archives on these items,
+decided off `state` - `local.toml`, as the caller has just read it - and
+written in one pass, with `state` brought along so the rows derived after
+it read what was written. Two things, counted:
+
+  * **Put away by hand.** A snooze or an archive with no done stamp - a
+    value typed into the file, which is what `apply_snooze!` and `wl
+    snooze` stamp on the way in and the only thing that used to need an
+    arming - is stamped done. Without it the item would be unread and
+    hidden by nothing, and "not now" would have said nothing at all.
+  * **Woken.** A snooze whose wake has passed is written down - `done = ""`,
+    the snooze gone, the wake kept as `last_snooze` - so that **unread
+    implies no snooze**. The browser shows the row unread from the moment
+    the wake passes, `seen_of` reading the wake per frame; this is the file
+    catching up, and what lets a done mark take afterwards: every mark
+    stamps the last movement, which is under the wake, so a snooze left
+    standing would keep the row unread whatever was pressed. Said unread
+    rather than left to the stamp, since the stamp is the movement the
+    snooze was made at and would read as read; `done_head` stays, because
+    you are still where you were in it. A woken row filed with no stamp is
+    woken, not stamped: unread wins.
+
+**Only as true as the read it is given.** Each is a write over what the
+read said, so the caller reads and calls this with nothing yielding in
+between: a mark that lands after the read and before the write is written
+over - an `e` on a woken row is a snooze ended and a stamp, and a woken
+write from before it put the row back unread.
+"""
+function settle_snoozes!(state::AbstractDict{String}, urls, at::DateTime)
+    ups = Pair{String,Vector{Pair{String,Any}}}[]
+    slept, woke = 0, 0
+    for u in urls
+        url = String(u)
+        st = get(state, url, nothing)
+        st === nothing && continue
+        read_ = jget(st, :done)
+        wake = wake_of(jget(st, :snooze), read_)
+        if woken(wake, at)
+            w = String(something(wake))
+            push!(ups, url => Pair{String,Any}["done" => "", "snooze" => nothing, "last_snooze" => w])
+            st["done"] = ""; delete!(st, "snooze"); st["last_snooze"] = w
+            woke += 1
+        elseif (wake !== nothing || truthy(jget(st, :archived))) && !truthy(read_)
+            s = stamp(at)
+            push!(ups, url => Pair{String,Any}["done" => s])
+            st["done"] = s
+            slept += 1
+        end
+    end
+    # Once for all of them: a refresh that finds twenty hand-typed snoozes
+    # should not rewrite `local.toml` twenty times.
+    isempty(ups) || set_blocks!(ups)
+    (slept, woke)
+end
+
+"""
     derive!(r, old, st, cfg, at) -> r
 
 Everything a row is given beyond what GitHub said about it, in the order the
@@ -1051,10 +1109,8 @@ place they could drift.
 `old` is the row this one replaces, or `nothing` on first sight - or the row
 itself, for one the refresh kept without asking GitHub again, in which case
 nothing moves and only what depends on `at` (the second look) and on
-`local.toml` is re-derived. Returns the row; `r["slept"]` says whether it
-has a snooze or an archive but no done stamp, which the refresh stamps once
-for all of them, and `r["woken"]` whether its snooze has run out, which the
-refresh writes down as unread once for all of them.
+`local.toml` is re-derived. Returns the row. Writes nothing: `st` is only
+read, and what a refresh writes about a snooze is `settle_snoozes!`.
 """
 function derive!(r, @nospecialize(old), @nospecialize(st), cfg, at::DateTime;
                  sources = source_since())
@@ -1065,32 +1121,18 @@ function derive!(r, @nospecialize(old), @nospecialize(st), cfg, at::DateTime;
     r["mentioned"] = mentioned_of(r, old)
     apply_state!(r, st, cfg, at)
     # **A snooze is a wake time, and an archive is a mark.** Neither is a
-    # decision this run makes: the browser reads both off `local.toml` and
+    # decision this makes: the browser reads both off `local.toml` and
     # answers "is it unread" per frame - `seen_of` - with the wake as a
-    # second reason beside the wake table. What this run does with them is
-    # two things. It carries the resolved wake on the row for the second
-    # look, since an item you have said "not now" about is not one to be
-    # reminded of; and it stamps done an item that has a snooze or an archive
-    # but no done stamp - a value typed into the file by hand, which is what
-    # `apply_snooze!` and `wl snooze` do on the way in and the only thing that
-    # used to need an arming. Without it the item would be unread and hidden
-    # by nothing, and "not now" would have said nothing at all.
+    # second reason beside the wake table. What a row is given of them is
+    # the resolved wake, for the second look, since an item you have said
+    # "not now" about is not one to be reminded of. What the refresh writes
+    # down about them is `settle_snoozes!`, which is not this: this runs
+    # over a minute of rows that yield to the browser, and a write decided
+    # off a read that old writes over what was pressed in it.
     read_ = jget(st, :done)
     wake = wake_of(jget(st, :snooze), read_)
     r["wake"] = wake
     held = (wake !== nothing && !woken(wake, at)) || truthy(jget(st, :archived))
-    r["slept"] = held && !truthy(read_)
-    # And the other end of a snooze: a wake that has passed is written down
-    # - `done = ""`, the snooze gone - so that **unread implies no snooze**.
-    # The browser shows the row unread from the moment the wake passes,
-    # `seen_of` reading the wake per frame; this is the file catching up,
-    # and what lets a done mark take afterwards: every mark stamps the last
-    # movement, which is under the wake, so a snooze left standing would
-    # keep the row unread whatever was pressed. Said unread rather than
-    # left to the stamp, since the stamp is the movement the snooze was
-    # made at and would read as read; `done_head` stays, because you are
-    # still where you were in it.
-    r["woken"] = wake !== nothing && woken(wake, at)
     # After `reply`, which `in_pile` reads and the pile is not a to-do
     # list, and after the snooze, for the reason above.
     r["second_look"] = held ? "" : second_look(r, at, second_days)
@@ -1526,7 +1568,6 @@ function refresh_(args::Vector{String}, at_::Union{Nothing,DateTime};
     # data would win. Earlier is the safe direction for every comparison
     # this feeds - a row is at least as old as its stamp says.
     now_() = stamp(at + Millisecond(round(Int, (time_ns() - t0) ÷ 1_000_000)))
-    state = load_state()
     # What the last run left, to diff this one against. Read once and held: the
     # parts of the file this run writes - the poll's inbox, the items
     # themselves - each go back through a fresh read at the moment they are
@@ -1666,6 +1707,11 @@ function refresh_(args::Vector{String}, at_::Union{Nothing,DateTime};
     for (url, r) in items
         thread_facts!(r, get(inbox, url, nothing), prev(url))
     end
+    # What `local.toml` says, read here only to choose what to ask - a done
+    # stamp newer than the row it was made against, a block on a url the
+    # corpus lacks - and never applied: the file is read again once the
+    # answers are in, by the one step that writes it (`state`, below).
+    blocks = load_state()
     ask = OrderedDict{String,String}()        # url => the lane its row gets
     carried = String[]
     for (i, k) in enumerate(keys(prev_items))
@@ -1675,7 +1721,7 @@ function refresh_(args::Vector{String}, at_::Union{Nothing,DateTime};
         old = prev(url)
         lane = jstr(old, :lane, "carried")
         push!(carried, url)
-        if stale_by(get(inbox, url, nothing), old, jstr(get(state, url, nothing), :done)) ||
+        if stale_by(get(inbox, url, nothing), old, jstr(get(blocks, url, nothing), :done)) ||
            (!covered(url, cfge) && !isover(old) && !in_pile(old))
             ask[url] = lane
         else
@@ -1726,7 +1772,7 @@ function refresh_(args::Vector{String}, at_::Union{Nothing,DateTime};
     # you looked, kept as it is, or - marked without a look, `e` from the
     # list - asked by url like a thread that names you.
     promoted, marked = 0, 0
-    for url in keys(state)
+    for url in keys(blocks)
         startswith(url, "https://") || continue
         (haskey(items, url) || haskey(ask, url)) && continue
         b = bundle_of(url)
@@ -1842,11 +1888,29 @@ function refresh_(args::Vector{String}, at_::Union{Nothing,DateTime};
     # read the comment it lacks as a comment deleted, date that by the
     # refresh clock, and put a thing you were reading back in front of you.
     # Before the loop, since it changes what `state` says about a row in it.
+    #
+    # **Collected, then applied in one step.** Everything above is the
+    # collecting - the lanes, the poll, the asks - and it is a minute of
+    # network in which the browser this runs inside goes on taking keys, so
+    # `local.toml` moves under it: an `e` lands while the answers are on
+    # their way. The file is read here, once the last answer is in, and what
+    # this run writes to it - the adoptions, the snoozes settled - is decided
+    # off that read and written before anything yields; the loop after only
+    # reads it. Until 2026-12-04 it was read at the start and written at the
+    # end, and julia#63625 kept coming back: `e` on its woken snooze,
+    # mid-refresh, ended the snooze and stamped it read, and the refresh then
+    # wrote "woken: unread" over the stamp, off a read a minute old that
+    # still had the snooze in it.
+    state = load_state()
     handed = adopt_pull_requests!(items, state, login)
+    slept, woke = settle_snoozes!(state, keys(items), at)
     isempty(handed) || @printf(report(), "  %-16s %4d adopted branch(es) now a pull request: %s\n",
                                "adopted", length(handed), join(handed, ", "))
+    slept == 0 || @printf(report(), "  %-16s %4d marked done, having been put away by hand\n",
+                          "snooze", slept)
+    woke == 0 || @printf(report(), "  %-16s %4d woke: unread, and the snooze is gone\n",
+                         "snooze", woke)
     changes = Any[]
-    slept, woke = String[], Pair{String,String}[]
     sources = source_since()
     for (i, (url, r)) in enumerate(collect(items))
         breathe(i)
@@ -1856,8 +1920,6 @@ function refresh_(args::Vector{String}, at_::Union{Nothing,DateTime};
             r = items[url] = kept_row(old)
         end
         derive!(r, old, st, cfg, at; sources = sources)
-        pop!(r, "slept") === true && push!(slept, url)
-        pop!(r, "woken") === true && push!(woke, url => jstr(r, :wake, ""))
         if old === nothing
             jstr(r, :moved_by) == "opened" || push!(changes, (url, r, "new"))
         else
@@ -1866,13 +1928,6 @@ function refresh_(args::Vector{String}, at_::Union{Nothing,DateTime};
         end
     end
     reconcile_drafts!(gone)
-
-    # Once, after the loop: this rewrites a file, and a refresh that finds
-    # twenty hand-typed snoozes should not rewrite `local.toml` twenty times.
-    isempty(slept) || @printf(report(), "  %-16s %4d marked done, having been put away by hand\n",
-                              "snooze", mark_done(slept, at))
-    isempty(woke) || @printf(report(), "  %-16s %4d woke: unread, and the snooze is gone\n",
-                             "snooze", mark_woken(woke))
 
     # **The inbox is a clock, never an answer.** An inbox row for a url the
     # corpus has is there to say "ask again" (`stale_by`), and it has said it

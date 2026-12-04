@@ -286,7 +286,6 @@ function fetch_bundle(it::Item)
     carry_mention!(r, inbox_row)
     r["fetched_at"] = stamp(at)
     derive!(r, old, get(load_state(), it.url, Dict{String,Any}()), cfg, at)
-    pop!(r, "slept", nothing); pop!(r, "woken", nothing)
     cache_put(bundle_key(it.url), r)
     item_of(JSON.parse(json_dumps(r)))
 end
