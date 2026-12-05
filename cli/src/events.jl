@@ -1260,10 +1260,16 @@ end
 # a watched thread's thin row - is no evidence, and a state is compared as
 # the list says it (`poll_state`).
 #
-# And an expectation ends. The wide ask reaches a day behind the cursor, so
-# a thread stamped with an event more than a day old is one no ask will
-# return: past that the expectation is dropped and said to have never
-# arrived, rather than holding the ask wide for nothing. Two of the eighteen
+# And an expectation ends. What the wide ask covers is the lag - a thread
+# still in flight that will land stamped behind the cursor - and the lag
+# has been seen at an hour and, once, twelve; so it reaches a day behind
+# the cursor, and an event more than a day old whose thread has not come
+# is not late but never coming. Dropped, and said to have never arrived,
+# rather than holding the ask wide for nothing. A slow refresh loses
+# nothing by it: the normal ask runs from the cursor however far back that
+# is, so Monday's poll after a weekend away asks from Friday, and a thread
+# for Saturday's comment is in it - delivered by Saturday night - or is
+# not coming. Two of the eighteen
 # were such: julia#61888, a comment on a thread you had unsubscribed from,
 # which GitHub was right not to tell you of; and julia#63442, transferred to
 # another repository eighteen minutes after it was opened, whose thread - if
@@ -1272,8 +1278,9 @@ end
 "How long a notification may trail the poll's witness before it is late."
 const EXPECT_GRACE = Minute(15)
 
-"""How far behind its cursor the notifications are asked while one is late,
-and so how old an awaited event can be and still be returned by an ask."""
+"""How far behind its cursor the notifications are asked while one is late:
+the longest a notification has been seen to lag, twelve hours, and margin.
+An event older than this whose thread has not come is not coming."""
 const WIDE = Day(1)
 
 """A state as the issues list says it, lowercase, where a merged pull request

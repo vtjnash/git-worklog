@@ -125,10 +125,13 @@ awaited and the ask wide for ten weeks, not one of them owed:
   nobody either. Past the grace an expectation is checked once against the
   timeline since the row the poll replaced (`notifying_actors`), and let go
   when nobody but you commented, reviewed, closed, merged or reopened it.
-- **An expectation ends at the wide ask's reach.** A thread stamped with an
-  event more than a day old (`WIDE`) is one no ask returns, so it is
-  dropped and said never to have arrived: a thread you unsubscribed from
-  (julia#61888), an issue transferred away (julia#63442).
+- **An expectation ends a day after its event.** The wide ask covers the
+  lag - a day behind the cursor (`WIDE`), for a lag seen at twelve hours -
+  so a thread a day late is not late but never coming: dropped, and said
+  never to have arrived - a thread you unsubscribed from (julia#61888), an
+  issue transferred away (julia#63442). A slow refresh loses nothing by
+  it: the normal ask runs from the cursor however old, so Monday's poll
+  after a weekend asks from Friday, and Saturday's thread is in it.
 
 ### What the lanes ask for, and what they do not
 
