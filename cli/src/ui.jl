@@ -865,6 +865,7 @@ function ui(args = String[], at::DateTime = utcnow())
     DOUBLECLICK[] = max(0.0, jfloat(mc, :double_click_seconds, 0.5))
     rate = jfloat(mc, :drag_scroll_rows_per_second, 40.0)
     rate > 0 && (TermIFrame.DRAG_SCROLL[] = 1 / rate)
+    SCROLLBAR[] = get(cfg, "scrollbar", true) !== false
     # Adopted branches are items too, and everything keyed by url works on them
     # the moment they are: notes, snoozes, the clock, the tags, the filters.
     items = vcat(loaditems(), local_items())

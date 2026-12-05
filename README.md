@@ -309,6 +309,12 @@ checkout, and says so.
 `#123`, `owner/repo#123`, a sha and `owner/repo@sha` open the issue or the
 commit. A sha is seven to forty hex digits with a digit and a letter both.
 
+**A pane longer than its box says where you are in it** on its right
+border: the rows beside the part on screen are drawn heavier, `┃` over `│`,
+a share of the border as the window is of the whole. The list, the thread
+and the diff, and a hosted pane while it is scrolled back into its
+history. `scrollbar = false` in the config leaves the border plain.
+
 **The mouse**:
 
 - a drag selects rows, and goes on scrolling when held past the pane's

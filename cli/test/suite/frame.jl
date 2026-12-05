@@ -1018,6 +1018,36 @@ end
     @test st.top > 1
 end
 
+@testset "a pane that runs past its box draws a thumb on its right border" begin
+    st = mkstate(); st.focus = :list
+    mr = TermInput.boxstyle().mid.right
+    th = W.TermIFrame.thumbglyph(mr)
+    function edge(h)
+        lines = unstyled.(split(ansi(W.render_frame(st, 160, h)), "\n"))
+        L = W.layout(160, h, st.nmeta)
+        [collect(lines[y])[L.lx + L.lw - 1] for y in (L.ly + 1):(L.ly + L.lh - 2)]
+    end
+    # A short screen: the list is longer than its box, and the thumb is at
+    # the top with the list, a share of the border, the rest of it the border.
+    e = edge(20)
+    @test first(e) == th && last(e) == mr && 0 < count(==(th), e) < length(e)
+    # At the bottom when the list is.
+    st.sel = length(st.items)
+    e = edge(20)
+    @test first(e) == mr && last(e) == th
+    # Everything fits: no thumb.
+    st.sel = 1
+    @test all(==(mr), edge(200))
+    # And none when the config says not.
+    W.SCROLLBAR[] = false
+    try
+        @test all(==(mr), edge(20))
+    finally
+        W.SCROLLBAR[] = true
+    end
+    @test W.panethumb(1, 10, 10) == 1:0 && W.panethumb(1, 10, 20) == 1:5
+end
+
 @testset "the sign of life is one corner cell" begin
     # One small write: the cursor saved, the focused pane's top-right corner
     # drawn in the lit chrome or the quiet, the cursor put back. The list's

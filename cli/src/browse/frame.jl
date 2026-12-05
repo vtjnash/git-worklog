@@ -1,6 +1,16 @@
 # The frame: the detail pane on its own - it is also drawn beside a hosted
 # child - and then the whole screen, which is `render` and is pure.
 
+"""Whether a pane that runs past its box draws its scroll bar's thumb over its
+right border: `scrollbar` in `config.toml`, read at startup."""
+const SCROLLBAR = Ref(true)
+
+"""The thumb over a pane's right border, as `bordered` takes it: for a window of
+`n` rows starting at row `top` of `total`, or none when the scroll bar is off.
+"""
+panethumb(top::Int, n::Int, total::Int) =
+    SCROLLBAR[] ? scrollthumb(top, n, total, n) : 1:0
+
 """The detail pane: the item's title, then whatever `st.mode` selected —
 the thread, the diff or the checks — wrapped to `w` and scrolled to `st.nrow`.
 
@@ -114,7 +124,8 @@ function detail_pane(st::BState, it::Union{Nothing,Item}, rw::Int, rh::Int, focu
                   "  " * faced(string(sr[2] - sr[1] + 1, " selected"), THEME.bold))
 
     box = bordered([r.text for r in rvis], rw, rh, rtitle; focused,
-                   gutter = [r.gutter for r in rvis])
+                   gutter = [r.gutter for r in rvis],
+                   thumb = panethumb(st.ntop, rh - 2, length(rrows)))
     footer!(header!(box, size_label(diff_size(st.nodes))), pane_stamp(st, at))
 end
 
@@ -434,6 +445,8 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
         # only for the row being decided about. See `filter_help`.
         fh = filter_help_h(lh)
         lvis, st.top = window(lrows, st.frow, st.top, lh - 2 - fh)
+        # Over the rows the filters scroll in, and not the help under them.
+        lthumb = panethumb(st.top, lh - 2 - fh, length(lrows))
         if fh > 0
             (axis, val, _) = frows[st.frow]
             help = rowwrap(filter_help(axis, val), liw)
@@ -522,11 +535,12 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
         # the import row at the front of the list and every rule above it.
         lvis, st.top = window(lrows, something(findfirst(==(st.sel), st.listmap), 1),
                               st.top, lh - 2)
+        lthumb = panethumb(st.top, lh - 2, length(lrows))
         ltitle = string(st.title, " ", st.sel, "/", length(st.items))
     end
 
     left = bordered([r.text for r in lvis], lw, lh, ltitle;
-                    focused = st.focus === :list)
+                    focused = st.focus === :list, thumb = lthumb)
     L.mh > 0 && append!(left, footer!(bordered(first(mlines, L.mh - 2), lw, L.mh,
                                    it === nothing ? "meta" : string("meta  ", it.ref);
                                    focused = false), meta_stamp(st, it, at)))

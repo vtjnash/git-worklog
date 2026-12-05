@@ -55,8 +55,9 @@ import HTTP
 using OrderedCollections
 using TermIFrame
 # By name, being public and not exported: the method the pane adds that knows
-# where it is drawn, and the box every pane is drawn in.
-import TermIFrame: retarget_mouse, bordered
+# where it is drawn, the box every pane is drawn in, and the rows of its right
+# border a scroll bar's thumb covers.
+import TermIFrame: retarget_mouse, bordered, scrollthumb
 # The composer, the line prompt, the key vocabulary they bind and the
 # measuring of rows of faces under all of it. `suspend` and `text` are extended
 # here rather than shadowed: this program's terminal is one more thing that can

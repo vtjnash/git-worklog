@@ -48,6 +48,13 @@ tz = ""
 # behind it. false turns it off.
 liveness = true
 
+# The scroll bar: where a pane's rows run past its box - the list, the
+# thread or the diff, a hosted pane scrolled back into its history - the
+# rows of its right border that stand beside the part on screen are drawn
+# heavier, the border being the track. No column is spent on it, and a
+# pane that fits has none. false turns it off.
+scrollbar = true
+
 [thresholds]
 # A mention this recent, with the last word not yours, is a question owed a
 # reply: the `reply` tag.

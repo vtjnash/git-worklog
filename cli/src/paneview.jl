@@ -195,7 +195,8 @@ function pane_column(v::PaneView, w::Int, h::Int)
             # `^]?` is where it stays written down.
             string(v.child.name, " · ^][ read beside it",
                    " · ^]q leave it running · ^]K kill · ^]? keys"))
-    iframe_rows(v.child, w, h; focused = v.focus === :child, note = note)
+    iframe_rows(v.child, w, h; focused = v.focus === :child, note = note,
+                scrollbar = SCROLLBAR[])
 end
 
 function render(v::PaneView, w::Int, h::Int)
