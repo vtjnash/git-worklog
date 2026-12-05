@@ -1041,14 +1041,14 @@ removes a block where this only ever adds or updates one, so between them
 they cannot bring a dismissed notice back; a lost `fetched.json` costs one
 overlap's worth of dismissed notices shown again.
 
-`now` and `lastby` are the two things here that reach GitHub outside the
-sources' own fetches - the server's clock, and who wrote the newest comment
+`now` and `actors` are the two things here that reach GitHub outside the
+sources' own fetches - the server's clock, and who did a notifying thing
 on a row awaited past the grace - and both are arguments so a test says what
 they answer, the way it says when now is.
 """
 function sync!(srcs::Vector{Source}, at::DateTime; ttl = Millisecond(120_000), backfill = Day(0),
                now = server_now, watched = watched_repos, login = Worklog.login(),
-               lastby = last_comment_by)
+               actors = notifying_actors)
     inbox = load_inbox()
     polled, items = inbox["polled"]::Dict{String,String}, inbox["items"]::Dict{String,Any}
     # The cursors are `local.toml`'s - `source_cursors`, how far each source
@@ -1107,7 +1107,7 @@ function sync!(srcs::Vector{Source}, at::DateTime; ttl = Millisecond(120_000), b
         watching === nothing && (watching = watched())
         cur = cursors[label]
         wide = label == "notifications" && haskey(inbox, "wide")
-        s_ = stamp(something(ts(cur)) - (wide ? Day(1) : overlap))   # a stamp, set above
+        s_ = stamp(something(ts(cur)) - (wide ? WIDE : overlap))   # a stamp, set above
         ctx = SyncCtx((items, wide))
         fetch_ = src.fetch
         t = @async task_local_storage(() -> fetch_(s_, ctx), :report, rep)
@@ -1184,7 +1184,7 @@ function sync!(srcs::Vector{Source}, at::DateTime; ttl = Millisecond(120_000), b
         end
     end
 
-    witness && settle_expectations!(inbox, items, at, login; lastby)
+    witness && settle_expectations!(inbox, items, at, login; actors)
     # Nothing leaves here. A row is dropped by the refresh once the corpus
     # has asked about it and it is read - see `refresh` - and not on
     # `updated <= read`, which it was until 2026-09-16: the marks stamp the
@@ -1243,13 +1243,43 @@ end
 # new: created inside the window this poll asked for, and not merely new to
 # the inbox, which drops a row once it is read, so that a label swept over
 # seventeen merged pull requests on 2026-09-24 read as seventeen new items
-# and held the ask wide - and your own comment, which notifies nobody either and which the list
-# cannot tell from anybody else's, so an expectation that is unmet after the
-# grace is checked once for whose the last comment was before it is called a
-# lag.
+# and held the ask wide - and your own comment, close or review, which
+# notify nobody either and which the list cannot tell from anybody else's.
+# So an expectation unmet after the grace is checked once against the
+# item's timeline (`notifying_actors`): with nobody but you having
+# commented, reviewed, closed, merged or reopened it since the row the poll
+# replaced, there was nothing to notify of, and it is let go.
+#
+# Both sides of the comparison have to be the poll's. An import writes its
+# inbox row by hand (`inbox_row`), with no comment count it could know and,
+# until 2026-12-05, `0` for one and `merged` for a merged pull request where
+# the issues list says `closed` - so the first poll to see an imported row
+# again, for a label, read a comment arriving or the state changing. Fifteen
+# of the 2026-09-17 import were awaited that way, and held the ask wide for
+# ten weeks. A count or a state the old row does not have - an import's, or
+# a watched thread's thin row - is no evidence, and a state is compared as
+# the list says it (`poll_state`).
+#
+# And an expectation ends. The wide ask reaches a day behind the cursor, so
+# a thread stamped with an event more than a day old is one no ask will
+# return: past that the expectation is dropped and said to have never
+# arrived, rather than holding the ask wide for nothing. Two of the eighteen
+# were such: julia#61888, a comment on a thread you had unsubscribed from,
+# which GitHub was right not to tell you of; and julia#63442, transferred to
+# another repository eighteen minutes after it was opened, whose thread - if
+# there was one - names the issue where it went.
 
 "How long a notification may trail the poll's witness before it is late."
 const EXPECT_GRACE = Minute(15)
+
+"""How far behind its cursor the notifications are asked while one is late,
+and so how old an awaited event can be and still be returned by an ask."""
+const WIDE = Day(1)
+
+"""A state as the issues list says it, lowercase, where a merged pull request
+is `closed`: what a row the poll did not write is compared as, against one
+it did. `""` for none."""
+poll_state(s) = (t = lowercase(something(s, "")); t == "merged" ? "closed" : t)
 
 """Record that `url` moved in a way that should notify, unless a thread with a
 stamp at or past the movement is already here. `old` is the inbox row the
@@ -1261,29 +1291,40 @@ function expect!(inbox, url, old, row, at::DateTime, watched::Set{String}, login
     ev = jstr(row, :updated, "")
     isempty(ev) && return
     created = jstr(row, :created, "")
+    # What the old row does not say is no evidence: see the head of this
+    # section for the import that said `0` and `merged`.
     evidence = old === nothing ? get(row, "author", nothing) != login &&
                                  !isempty(created) && created >= since :
-               (get(row, "comments", 0) > get(old, "comments", 0) ||
-                get(row, "state", nothing) != get(old, "state", nothing))
+               ((haskey(old, "comments") &&
+                 jint(row, :comments, 0) > jint(old, :comments, 0)) ||
+                (haskey(old, "state") &&
+                 poll_state(jstr(row, :state)) != poll_state(jstr(old, :state))))
     evidence || return
     notified = old === nothing ? "" : jstr(old, :notified, "")
     notified >= ev && return
     exp = get!(inbox, "expect", Dict{String,Any}())
     haskey(exp, url) && String(exp[url]["event"]) >= ev && return
-    exp[url] = Dict{String,Any}("event" => ev, "seen" => stamp(at))
+    # `after`, where whatever moved it lies past: the stamp of the row the
+    # poll replaced, and `""` for an item new to the inbox, whose opening is
+    # the movement and no timeline event.
+    exp[url] = Dict{String,Any}("event" => ev, "seen" => stamp(at),
+                                "after" => old === nothing ? "" : jstr(old, :updated, ""))
     nothing
 end
 
 """Go over what is expected: satisfied by a thread that arrived, dropped when
-the last comment turns out to be yours, and otherwise - past the grace - the
-lag, said, with the wide ask switched on until it is met. `lastby` is
-[`last_comment_by`](@ref), or what stands in for it."""
+nobody but you turns out to have moved it, and otherwise - past the grace - the
+lag, said, with the wide ask switched on until it is met - or until the
+event is further back than the wide ask reaches (`WIDE`), when it is dropped
+as never arrived. `actors` is [`notifying_actors`](@ref), or what stands in
+for it."""
 function settle_expectations!(inbox, items, at::DateTime, login::AbstractString;
-                              lastby = last_comment_by)
+                              actors = notifying_actors)
     exp = get(inbox, "expect", nothing)
     (exp === nothing || isempty(exp)) && (haskey(inbox, "wide") || return; )
     exp === nothing && (exp = Dict{String,Any}())
     late = 0
+    never = String[]
     for (url, e) in collect(exp)
         ev, seen = String(e["event"]), ts(String(e["seen"]))
         row = get(items, url, nothing)
@@ -1308,19 +1349,33 @@ function settle_expectations!(inbox, items, at::DateTime, login::AbstractString;
             continue
         end
         seen === nothing && (delete!(exp, url); continue)
+        # Past what the wide ask reaches: no ask will return it now.
+        v = ts(ev)
+        if v === nothing || at - v > WIDE
+            delete!(exp, url)
+            push!(never, url)
+            continue
+        end
         at - seen < EXPECT_GRACE && continue
-        # Unmet past the grace. Your own comment notifies nobody and the
-        # list could not tell; one look at the last comment settles it.
+        # Unmet past the grace. Your own comment, close or review notifies
+        # nobody and the list could not tell; one look at the timeline since
+        # the row it replaced settles it. An item new to the inbox has no
+        # event there for its opening, and an author the poll already said
+        # was not you.
         if !get(e, "checked", false)
             e["checked"] = true
-            by = lastby(url, ev)
-            if by == login
+            after = jstr(e, :after, ev)
+            who = isempty(after) ? nothing : actors(url, after)
+            if who !== nothing && all(==(login), who)
                 delete!(exp, url)
                 continue
             end
         end
         late += 1
     end
+    isempty(never) ||
+        @printf(warning(), "    %-24s %d awaited notification(s) never arrived, and are older than the wide ask reaches; let go: %s\n",
+                "notifications", length(never), join(sort!(never), " "))
     if late > 0
         if !haskey(inbox, "wide")
             inbox["wide"] = stamp(at)
@@ -1332,25 +1387,49 @@ function settle_expectations!(inbox, items, at::DateTime, login::AbstractString;
         end
     elseif haskey(inbox, "wide") && isempty(exp)
         delete!(inbox, "wide")
-        @printf(report(), "    %-24s caught up: every awaited notification arrived; the ask is narrow again\n",
-                "notifications")
+        @printf(report(), "    %-24s %s; the ask is narrow again\n", "notifications",
+                isempty(never) ? "caught up: every awaited notification arrived" :
+                                 "nothing left awaited")
     end
     isempty(exp) ? delete!(inbox, "expect") : (inbox["expect"] = exp)
     nothing
 end
 
-"""Who wrote the newest comment on `url` since `ev`, or `nothing`: one
-request, on demand. `since` and the last of the page, because the list for
-one issue is oldest first and takes no `sort` or `direction` - those are the
-repository-wide list's - so asking for one row sorted descending answered
-with the first comment, and your own comment ending a thread was a lag."""
-function last_comment_by(url::AbstractString, ev::AbstractString)
+"""The timeline events that notify a watcher: a comment, a review, and the
+three changes of state."""
+const NOTIFYING = ("commented", "reviewed", "closed", "merged", "reopened")
+
+"""
+    notifying_actors(url, after) -> logins, or nothing
+
+Who commented on, reviewed, closed, merged or reopened `url` after `after`,
+off its timeline: on demand, once for an expectation unmet past the grace.
+The whole timeline, a page of a hundred at a time, since it is oldest first
+and takes no `since`; a review is dated by `submitted_at` and named by its
+`user`, the rest by `created_at` and `actor`. `nothing` when it cannot be
+read whole: unknown is not yours. It replaced the author of the last
+comment (2026-12-05), which could not see your own close or review and so
+called each one a lag.
+"""
+function notifying_actors(url::AbstractString, after::AbstractString)
     parts = split(String(url), '/')
     length(parts) >= 7 || return nothing
+    out = String[]
     try
-        cs = api_get("/repos/$(parts[4])/$(parts[5])/issues/$(parts[7])/comments";
-                     params = Dict{String,Any}("per_page" => 100, "since" => String(ev)))
-        isempty(cs) ? nothing : String(get(get(cs[end], "user", Dict{String,Any}()), "login", ""))
+        for n in 1:30
+            evs = api_get("/repos/$(parts[4])/$(parts[5])/issues/$(parts[7])/timeline";
+                          params = Dict{String,Any}("per_page" => 100, "page" => n))
+            for e in evs
+                kind = jstr(e, :event, "")
+                kind in NOTIFYING || continue
+                when = kind == "reviewed" ? jstr(e, :submitted_at, "") : jstr(e, :created_at, "")
+                when > after || continue
+                who = jstr(jobj(e, kind == "reviewed" ? :user : :actor), :login, "")
+                push!(out, who)
+            end
+            length(evs) < 100 && return out
+        end
+        nothing                                  # cut short: not read whole
     catch e
         e isa ApiError || rethrow()
         nothing

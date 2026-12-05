@@ -126,8 +126,9 @@ function import_urls(urls::Vector{String}, at::DateTime)
             "url" => u, "repo" => jstr(jobj(n, :repository), :nameWithOwner, ""),
             "number" => jint(n, :number, 0), "title" => jstr(n, :title, ""),
             "is_pr" => jstr(n, :__typename, "PullRequest") == "PullRequest",
-            "state" => lowercase(jstr(n, :state, "open")),
-            "author" => who, "updated" => jstr(n, :updatedAt, ""), "comments" => 0,
+            # As the issues list says it, and no comment count: see `inbox_row`.
+            "state" => Events.poll_state(jstr(n, :state, "open")),
+            "author" => who, "updated" => jstr(n, :updatedAt, ""),
             "labels" => String[jstr(l, :name, "") for l in jnodes(n, :labels)],
             "mine" => who == login()))
         println("imported ", u)

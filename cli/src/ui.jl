@@ -642,12 +642,18 @@ without a request and without inventing a second row for it.
 `updated` is what the item last moved at (`moved_of`), which is what the unread
 lane compares against a done stamp. Anything else would either hide it at once
 or never let it leave.
+
+The state as the issues list says it (`Events.poll_state`), and no comment
+count, which the item does not carry: the poll compares its next row for this
+url against this one, and a `0` there, or `merged` where the list says
+`closed`, read as a comment arriving or the state changing, and was awaited
+from the notifications for ten weeks (`Events.expect!`).
 """
 inbox_row(it::Item, at::DateTime = utcnow()) = OrderedDict{String,Any}(
     "url" => it.url, "repo" => it.repo, "number" => it.number, "title" => it.title,
-    "is_pr" => it.is_pr, "state" => lowercase(isempty(it.state) ? "open" : it.state),
+    "is_pr" => it.is_pr, "state" => Events.poll_state(isempty(it.state) ? "open" : it.state),
     "author" => it.author, "updated" => something(moved_of(it), stamp(at)),
-    "comments" => 0, "labels" => it.labels, "mine" => it.author == login())
+    "labels" => it.labels, "mine" => it.author == login())
 
 """And the other direction: the row a poll wrote, as an `Item` to select.
 

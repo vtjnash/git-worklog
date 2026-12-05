@@ -1719,10 +1719,10 @@ end
              row = (r, _) -> E.issue_row(r, "me")),
         ]
         watched = () -> Set(["o/r"])
-        # The last comment's author is the one thing the settling asks
+        # Who did a notifying thing since is the one thing the settling asks
         # GitHub for; unknown here, which is "not yours".
         run(at; kw...) = E.sync!(srcs, at; now = () -> at, watched = watched, login = "me",
-                                 lastby = (_, _) -> nothing, kw...)
+                                 actors = (_, _) -> nothing, kw...)
         at = W.DateTime(2026, 9, 13, 12, 10)
         # A new issue by somebody else in a watched, polled repo, and no
         # thread yet: expected. One by you: not.
@@ -1783,18 +1783,59 @@ end
         polls[] = Any[]
         run(at + W.Minute(140))
         @test !haskey(E.load_inbox(), "expect") && !haskey(E.load_inbox(), "wide")
-        # And whose the last comment was is asked as of the event: your own
-        # comment ending the thread notifies nobody, and is no lag.
+        # And who moved it is asked from the row the poll replaced: your own
+        # comment, close or review notifies nobody, and is no lag.
+        # Polled at 145, the run at 140 above having just polled: a row the
+        # poll wrote is what the next one compares with. A thread's row
+        # alone has no count, and no count is no evidence.
         polls[] = [issue(6, 0; updated = "2026-09-13T14:25:00Z")]
-        run(at + W.Minute(140))
+        run(at + W.Minute(145))
         polls[] = [issue(6, 1; updated = "2026-09-13T14:40:00Z", created = "2026-09-13T14:25:00Z")]
         threads[] = [thread(6, "2026-09-13T14:25:10Z")]
         run(at + W.Minute(150))
         asked = String[]
         E.sync!(srcs, at + W.Minute(170); now = () -> at + W.Minute(170), watched = watched,
-                login = "me", lastby = (u, ev) -> (push!(asked, ev); "me"))
-        @test asked == ["2026-09-13T14:40:00Z"]
+                login = "me", actors = (u, after) -> (push!(asked, after); ["me"]))
+        @test asked == ["2026-09-13T14:25:10Z"]     # the thread's row, which the poll's replaced
         @test !haskey(E.load_inbox(), "expect") && !haskey(E.load_inbox(), "wide")
+        # Somebody else among them is a lag, yours after theirs or not.
+        polls[] = [issue(6, 2; updated = "2026-09-13T15:10:00Z", created = "2026-09-13T14:25:00Z")]
+        threads[] = Any[]
+        run(at + W.Minute(181))
+        E.sync!(srcs, at + W.Minute(200); now = () -> at + W.Minute(200), watched = watched,
+                login = "me", actors = (_, _) -> ["alice", "me"])
+        @test haskey(E.load_inbox(), "wide")
+        # An expectation older than the wide ask reaches is one no ask will
+        # return: let go, and the ask narrow again (julia#61888, a comment on
+        # a thread unsubscribed from; julia#63442, transferred away).
+        run(at + W.Day(1) + W.Minute(181))
+        @test !haskey(E.load_inbox(), "expect") && !haskey(E.load_inbox(), "wide")
+        # An import's row is not the poll's. It has no comment count, and
+        # until 2026-12-05 said `0` and `merged`: the first poll to see it
+        # again, for a label, read a comment and a change of state, and
+        # fifteen imports held the ask wide for ten weeks.
+        later = at + W.Day(2)
+        inbox = E.load_inbox()
+        imp(n, state; comments = missing) = (r = Dict{String,Any}(
+            "url" => U(n), "repo" => "o/r", "number" => n, "title" => "t$n", "is_pr" => true,
+            "state" => state, "author" => "alice", "updated" => "2026-09-01T00:00:00Z",
+            "labels" => Any[], "mine" => false); comments === missing || (r["comments"] = comments); r)
+        inbox["items"][U(7)] = imp(7, "merged"; comments = 0)     # as the import wrote it
+        inbox["items"][U(8)] = imp(8, "closed")                   # as it writes it now
+        E.save_inbox(inbox)
+        polls[] = [issue(7, 5, "closed"; updated = "2026-09-15T13:00:00Z", created = "2026-08-01T00:00:00Z"),
+                   issue(8, 3, "closed"; updated = "2026-09-15T13:00:00Z", created = "2026-08-01T00:00:00Z")]
+        run(later)
+        ex = get(E.load_inbox(), "expect", Dict())
+        @test !haskey(ex, U(8))           # no count to rise from, and the same state
+        @test haskey(ex, U(7))            # the old row's `0` is a count, and says so
+        @test E.poll_state("MERGED") == "closed" && E.poll_state("open") == "open" &&
+              E.poll_state(nothing) == ""
+        @test W.inbox_row(W.Item(url = U(9), ref = "r#9", repo = "o/r", number = 9, title = "t",
+                                 state = "MERGED"))["state"] == "closed"
+        @test !haskey(W.inbox_row(W.Item(url = U(9), ref = "r#9", repo = "o/r", number = 9,
+                                         title = "t")), "comments")
+        E.caught_up!()
     finally
         W.FETCHED[] = keepi; W.LOCAL[] = keepm
     end

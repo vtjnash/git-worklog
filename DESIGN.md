@@ -113,6 +113,23 @@ seventeen merged pull requests held the ask wide for a week - so "new" is
 `created` inside the window the poll asked for; and an expectation whose
 row the refresh has dropped is let go, having nothing left to arrive on.
 
+Three more ways an expectation was wrong, found 2026-12-05 with eighteen
+awaited and the ask wide for ten weeks, not one of them owed:
+
+- **Only the poll's own row is evidence.** An import wrote its inbox row by
+  hand, with `comments = 0` and `merged` where the list says `closed`, so
+  the first label on an imported row read as a comment and a change of
+  state (fifteen of them). A count or a state the old row lacks is no
+  evidence, and states compare as the list writes them (`poll_state`).
+- **Yours is not only your comment.** Your own close or review notifies
+  nobody either. Past the grace an expectation is checked once against the
+  timeline since the row the poll replaced (`notifying_actors`), and let go
+  when nobody but you commented, reviewed, closed, merged or reopened it.
+- **An expectation ends at the wide ask's reach.** A thread stamped with an
+  event more than a day old (`WIDE`) is one no ask returns, so it is
+  dropped and said never to have arrived: a thread you unsubscribed from
+  (julia#61888), an issue transferred away (julia#63442).
+
 ### What the lanes ask for, and what they do not
 
 Every field in `PR_FIELDS` has a reader that is not the refresh talking to
