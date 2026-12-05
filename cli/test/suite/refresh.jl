@@ -300,7 +300,7 @@ end
 end
 
 @testset "a source the poll cannot get an answer from stands in the footer until it does" begin
-    # The launch poll runs before there is a frame and reports to nobody, so
+    # The launch poll ran before there was a frame and reported to nobody, so
     # the one line of its report the reader has to act on - a lane that
     # FAILED - is written down beside the stamp, and the footer reads it back
     # as a standing note: ahead of a theme complaint, behind a logged error,

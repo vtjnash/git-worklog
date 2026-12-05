@@ -328,9 +328,9 @@ past an edge scrolls, are under `[mouse]` in the config.
 ## Commands
 
 ```
-wl                                      the browser; it polls the clocks behind
-                                        its first frame, and says so top right
-wl --refresh                            refresh first, then the browser
+wl                                      the browser; it refreshes behind its
+                                        first frame, and says so top right
+wl --refresh                            the refresh before the first frame instead
 wl refresh [--backlog] [--caught-up]    re-fetch; --backlog imports the polled repos'
                                         open lists, read; --caught-up stops waiting
                                         on a late notification

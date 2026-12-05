@@ -831,7 +831,9 @@ function ui(args = String[], at::DateTime = utcnow())
     let said = commit_data!(at)
         isempty(said) || println(said)
     end
-    if "--refresh" in args
+    # Refreshed here, before the first frame, or behind it below - never both.
+    first_ = "--refresh" in args
+    if first_
         println("refreshing...")
         # Its own operation, and its own start: a refresh takes half a minute
         # and the browser that follows must not be measured against the moment
@@ -841,7 +843,7 @@ function ui(args = String[], at::DateTime = utcnow())
     end
     # From here on this process is the browser, and the browser reports
     # nothing: a line on stderr draws over the frame, and everything below -
-    # the launch poll, a fetch's retries, an import - has the status row for
+    # the launch's refresh, a fetch's retries, an import - has the status row for
     # what just happened and `logerror!` for what must be kept.
     REPORT[] = Report(devnull)
     # The panes already running were handed links, not sockets; this login is
@@ -870,12 +872,12 @@ function ui(args = String[], at::DateTime = utcnow())
     # tracked from the moment it is made rather than from the next one.
     append!(items, imported_items(Set(x.url for x in items), at))
     # And the inbox's light rows and the notices as the last poll left them:
-    # the clocks are read behind the first frame, not before it
-    # (`poll_behind!`), and what they bring lands as a reload.
+    # the refresh runs behind the first frame, not before it (`refresh_all!`,
+    # as `u` runs it), and what it brings lands as a reload.
     append!(items, inbox_items(Set(x.url for x in items)))
     append!(items, notice_items())
     # Straight into the browser: what the lane menu used to choose is now a tag.
-    browse(items, "worklog"; behind = poll_behind!)
+    browse(items, "worklog"; behind = first_ ? nothing : refresh_all!)
     0
 end
 
@@ -1014,8 +1016,8 @@ re-fetches such a bundle, and one from before the last comment would show the
 row read for as long as the bundle is kept.
 
 `rows` is the inbox as the file holds it, at launch and on a reload under
-the browser alike - a refresh landing is what reloads, and it polled on the
-way, and the launch's own poll lands as one (`poll_behind!`) - so a reload
+the browser alike - a refresh landing is what reloads, the launch's own
+(`refresh_all!`) as much as `u`'s, and it polled on the way - so a reload
 rebuilds the same list launch did rather than keeping the old light rows by
 hand off a set the poll wrote once.
 """

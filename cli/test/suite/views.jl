@@ -552,34 +552,13 @@ end
     end
     @test !W.refreshing()
 
-    # The launch's poll runs behind the first frame under the same key and
-    # the same lock. It polls once, and lands as a reload that says `polled`;
-    # with a refresh in the air it starts nothing; and with the lock held by
-    # another window - here, by this process, which the pid file cannot tell
-    # apart - neither it nor `u` polls over that window's write: the poll
-    # has nothing to say, and `u` says whose the refresh is.
-    polled = Ref(0)
-    clock = (cfg, login, at; verbose) -> (polled[] += 1; Any[])
+    # With the lock held by another window - here, by this process, which the
+    # pid file cannot tell apart - `u` does not refresh over that window's
+    # write, and says whose the refresh is.
     st.wake = W.Controller()
     st.reload = false; st.refreshsaid = ""
-    W.poll_behind!(st; poll = clock); W.drain_fetches!()
-    @test polled[] == 1 && st.reload && st.refreshsaid == "polled" && !W.refreshing()
-    st.reload = false; st.refreshsaid = ""
-    t = @async take!(c)
-    lock(W.INFLIGHT_LOCK) do; W.INFLIGHT["refresh"] = t; end
-    try
-        W.poll_behind!(st; poll = clock)
-    finally
-        # Taken out by hand, as it was put in: `drain_fetches!` over a task
-        # that is done and still listed never returns.
-        put!(c, nothing); wait(t)
-        lock(W.INFLIGHT_LOCK) do; delete!(W.INFLIGHT, "refresh"); end
-    end
-    @test polled[] == 1 && !st.reload
     held = W.FileWatching.Pidfile.mkpidlock(W.refreshlock())
     try
-        W.poll_behind!(st; poll = clock); W.drain_fetches!()
-        @test polled[] == 1 && !st.reload && st.refreshsaid == ""
         @test W.refresh_all!(st) == "refreshing \u2026"; W.drain_fetches!()
         @test st.reload && startswith(st.refreshsaid, "another wl is refreshing")
     finally
@@ -650,6 +629,17 @@ end
               catch e; sprint(showerror, e) end
         @test err !== nothing && occursin("the poll fell over", err)
         @test W.refreshlog_name() == W.REFRESHLOG[]
+        # And what a launch runs behind its first frame, as `u` does: it lands
+        # as a reload that says what the refresh did, and moves the title
+        # bar's stamp - which the poll a launch ran until 2026-12-05 did not,
+        # so the bar said `refreshing …` and then the old stamp again.
+        st3 = W.BState(W.Item[], "t"); st3.wake = W.Controller()
+        st3.refreshed = ""; st3.factsat = 0.0
+        @test W.refresh_all!(st3, W.DateTime(2026, 9, 18); quiet...) == "refreshing \u2026"
+        W.drain_fetches!()
+        @test st3.reload && occursin("rate-limit points", st3.refreshsaid) && !W.refreshing()
+        W.reload_data!(st3)
+        @test startswith(st3.refreshed, "2026-09-18T00:00")
     finally
         W.REFRESHLOG[], W.FETCHED[], W.LOCAL[] = keeplog, keepi, keepm
     end

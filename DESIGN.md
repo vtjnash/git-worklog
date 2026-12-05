@@ -837,14 +837,13 @@ last line of the child that ran the refresh then.
   of the four.
 
   The `failed` table is how the browser's own operations get to say the one
-  thing they have to: the launch poll runs with the report on `devnull` -
-  before the first frame until 2026-10-22, behind it since (`poll_behind!`),
-  under `u`'s in-flight key and `u`'s lock - and a lane answering `FAILED:`
-  there used to be said to nobody until the next `u`. It does not report into
-  `refresh.log`, which is the last `u` whole and would be overwritten by a
-  poll that is half of one; and the browser grows no `warning()` channel of
-  its own, since the fact was already written down and only wanted its
-  reason kept beside the stamp and a reader.
+  thing they have to: the launch poll ran with the report on `devnull` -
+  before the first frame until 2026-10-22, behind it until 2026-12-05, when
+  the launch took `u`'s whole refresh, which reports into `refresh.log` - and
+  a lane answering `FAILED:` there used to be said to nobody until the next
+  `u`. The browser grows no `warning()` channel of its own, since the fact
+  was already written down and only wanted its reason kept beside the stamp
+  and a reader.
 
 The browser writes nothing to stderr. The one exception is `run!` refusing to
 start without a terminal, which is before there is a frame.
@@ -1111,9 +1110,11 @@ Do not simplify any of these away.
     reads as it stood before the poll, which `quiet_closed` carries a row
     at - an older stamp, which the merge writes nothing over. And the
     launch no longer waits on it at all: the first frame is the files, and
-    the poll runs behind it as `u`'s refresh does, landing as a reload
-    (`poll_behind!`). Two windows launched together take one lock for it,
-    `refresh.pid`, as `u` does: `put_fetched!` writes the file whole, and a
+    the refresh runs behind it - the whole of `u`'s, since 2026-12-05,
+    where until then it was the poll alone, and the title bar said
+    `refreshing …` and then the last `u`'s stamp again - landing as a
+    reload (`refresh_all!`). Two windows launched together take one lock
+    for it, `refresh.pid`: `put_fetched!` writes the file whole, and a
     second poll over the first would carry its cursors back.
 
 ### Julia's Markdown

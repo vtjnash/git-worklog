@@ -55,7 +55,7 @@ function browse(items::Vector{Item}, title::AbstractString; behind = nothing)
     st.wake = ctrl
     watch_data!(st)
     watch_sessions!(st)
-    # What runs behind the first frame - the launch's poll (`poll_behind!`) -
+    # What runs behind the first frame - the launch's refresh (`refresh_all!`) -
     # given `st` once it has its wake. Started, never waited on: the frame
     # is drawn from the list as built, whether the task has had a turn yet
     # or not, and what it brings is a reload.

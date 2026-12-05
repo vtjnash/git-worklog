@@ -408,8 +408,8 @@ function step!(ctrl, ev; w = 170, h = 50)
 end
 
 # What only an answer from GitHub, or a terminal, reaches - which the workload
-# cannot have - named by signature instead: the launch poll, which is
-# `event_sources`, `sync!` and `api_get_dated`, with its rows as `inbox_items`'s
+# cannot have - named by signature instead: the poll in the launch's refresh,
+# which is `event_sources`, `sync!` and `api_get_dated`, with its rows as `inbox_items`'s
 # second argument; and the terminal the keys are read from. Each is from a
 # `--trace-compile` of a browser session over the real dashboard, as what it
 # still compiled after the workload. `precompile` answers `false` rather than
