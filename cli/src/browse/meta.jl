@@ -439,8 +439,8 @@ function meta_lines(st::BState, it::Union{Nothing,Item}, w::Int,
     # A value longer than the pane wraps under itself, at the value column:
     # "asked, then quiet for 12 work days" and "blocked — a required review or
     # check is missing" were being cut at the pane's edge, and a fact cut is a
-    # fact half-said. The pane grows by the row; `nmeta` is what the layout
-    # reads, so the split follows.
+    # fact half-said. The pane grows by the row; `meta_hold!` is what the
+    # layout reads, so the split follows.
     kv(k, v::AbstractString) = if !isempty(v)
         append!(out, rowrstrip.(columns(Any[k v], [9, max(4, w - 10)]; wrap = true,
                                         faces = [THEME.dim, Face()])))

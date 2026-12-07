@@ -1550,3 +1550,28 @@ end
     pane()
     @test st.stuck == 0
 end
+
+@testset "the metadata pane holds its tallest, so the list does not jump" begin
+    # Sized to each item, the list above it changed height on nearly every
+    # `j`, and its window and its scroll bar's thumb with it.
+    st = mkstate()
+    (w, h) = (160, 50)
+    lens = [length(W.meta_lines(st, it, W.leftw(w) - 4)) for it in st.items]
+    tall = argmax(lens)
+    short = argmin(lens)
+    @test lens[tall] > lens[short]
+    st.sel = tall; frame(st, w, h)
+    lh = W.layout(w, h, st.nmeta).lh
+    @test st.nmeta == lens[tall]
+    st.sel = short; frame(st, w, h)
+    @test st.nmeta == lens[tall]                  # held, not shrunk
+    @test W.layout(w, h, st.nmeta).lh == lh       # so the list kept its height
+    # Never past what leaves the list its ten rows: the hold is bound, and an
+    # item with more to say than that still takes it, and gives it back.
+    @test W.meta_hold!(st, 1000, w, h) == 1000
+    @test W.meta_hold!(st, 0, w, h) == W.layout(w, h, 0).lh + W.layout(w, h, 0).mh - 4 - W.LIST_KEEP
+    @test W.layout(w, h, st.metahold).lh - 2 >= W.LIST_KEEP
+    # A new size forgets it: the lines wrap to the width, the bound is the height.
+    st.sel = short; frame(st, w, h + 1)
+    @test st.nmeta == lens[short]
+end

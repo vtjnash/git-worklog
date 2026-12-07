@@ -426,7 +426,7 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
     # The pane sizes to its content, so it is rendered before the heights are
     # settled; only its width is known this early, and only its width is needed.
     mlines = meta_lines(st, it, leftw(w) - 4, at)
-    st.nmeta = length(mlines)
+    st.nmeta = meta_hold!(st, length(mlines), w, h)
     L = layout(w, h, st.nmeta)
     lw, rw, lh, rh, liw, riw = L.lw, L.rw, L.lh, L.rh, L.liw, L.riw
     if st.lmode === :filters

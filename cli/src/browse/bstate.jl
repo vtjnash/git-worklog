@@ -269,8 +269,11 @@ Base.@kwdef mutable struct BState <: View
     stuck::Int = 0         # the `nrow` of the hunk header pinned over the
                            # pane's top row (`stuck_header`), 0 when none: a
                            # click on that row is a click on the header
-    nmeta::Int = 0         # metadata lines the pane last drew; it sizes to its
-                           # content, so the heights depend on it
+    nmeta::Int = 0         # metadata lines the pane was last laid out for -
+                           # `meta_hold!`'s answer, not the count it drew -
+                           # so the heights depend on it
+    metahold::Int = 0      # the most lines it has shown at `metaholdat`, the
+    metaholdat::Tuple{Int,Int} = (0, 0)   # terminal's `(w, h)`; see `meta_hold!`
     caret::Union{Nothing,Tuple{Int,Int}} = nothing   # where the `/` query's
                            # cursor was last drawn, `(row, col)`; the footer
                            # row is wherever the frame's rows ran out

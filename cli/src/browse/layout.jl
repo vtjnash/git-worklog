@@ -54,8 +54,9 @@ narrower than the renderer did, so long lines wrapped differently in the two and
 
 The metadata pane goes under the item list rather than beside the detail: ten
 item numbers at a time is plenty, and the thing being read is the one that wants
-the full height. `nmeta` is how many lines it has to show, so it takes what it
-needs and the list keeps the rest.
+the full height. `nmeta` is how many lines it is laid out for - `meta_hold!`'s
+answer, which is at least what it has to show - so it takes that and the list
+keeps the rest.
 """
 function layout(w::Int, h::Int, nmeta::Int = 0)
     side, lw, rw = panewidths(w)
@@ -81,6 +82,43 @@ function layout(w::Int, h::Int, nmeta::Int = 0)
      rw = rw, rh = rh, rx = side ? lw + 1 : 1, ry = side ? 2 : 2 + lh + mh,
      liw = lw - 4, miw = lw - 4, riw = rw - 4,   # inner: 1 border + 1 pad a side
      page = max(1, rh - 3), lpage = max(1, lh - 3))
+end
+
+"""The rows of item list a held metadata pane always leaves: the ten item
+numbers at a time that are plenty, which `layout` puts the pane under the list
+for. Only the hold is bound by it; an item with more to say than this leaves
+room for still takes it, as it always did, and gives it back."""
+const LIST_KEEP = 10
+
+"""
+    meta_hold!(st, n, w, h) -> Int
+
+How many lines the metadata pane is laid out for, when it has `n` to show: the
+most it has shown at this size of terminal, or `n` if that is more.
+
+The pane sizes to its content, and its content is a different length on
+nearly every item - a pull request has reviews and checks and an issue has
+neither, one has labels and the next a stack, and the reviewers land a beat
+after the cursor does. Sized to each, the list above it changed height on
+every `j`: over the real corpus, 267 of 310 neighbouring rows differed. So the
+list's window was moved by the pane under it as well as by the cursor - near
+its bottom it jumped by the difference, back and forth - and the scroll bar's
+thumb was resized on every row. Held at its tallest, the pane grows a few
+times as the cursor first meets a pull request with more to say, and then
+holds still; a shorter item leaves the rest of the box blank.
+
+Forgotten when the terminal changes size, since the lines are wrapped to its
+width and the bound is its height. Held to no more than leaves the list
+`LIST_KEEP` rows beside, or stacked, half of what the detail and it share:
+the detail is what is being read, and on a screen too narrow for two columns
+it is the one giving the rows up.
+"""
+function meta_hold!(st, n::Int, w::Int, h::Int)
+    (w, h) == st.metaholdat || (st.metahold = 0; st.metaholdat = (w, h))
+    L = layout(w, h, 0)
+    cap = L.side ? L.lh + L.mh - 4 - LIST_KEEP : (L.mh + L.rh) ÷ 2 - 2
+    st.metahold = max(st.metahold, min(n, cap))
+    max(n, st.metahold)
 end
 
 """
