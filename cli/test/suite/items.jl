@@ -133,7 +133,10 @@ end
     @test String(v.options[3][1]) == "[ ] d"
     W.select!(v, 4); W.handle!(v, Int(' '), ctrl)
     @test String(v.options[4][1]) == "    other"
-    # The query still finds a marked row by what it says.
+    # The query still finds a marked row by what it says, and finds the one
+    # with a space in it typed without one, the space being the mark.
+    W.query!(v, "ab")
+    @test [o[2] for o in W.shown(v)] == ["a b"]
     W.query!(v, "c")
     @test [o[2] for o in W.shown(v)] == ["c"]
     @test W.handle!(v, 13, ctrl) === :pop

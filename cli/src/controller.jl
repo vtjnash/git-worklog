@@ -1117,7 +1117,8 @@ end
 function handle!(v::ChooseView, k::Int, ctrl::Controller)
     c = getfield(v, :c)
     # Before the query has it: in a list of boxes a space is a mark, never a
-    # character - a label with a space in it is found by either word.
+    # character. A label with a space in it is found typed without one,
+    # `needstests`, since the query is blind to spaces (`TermInput.unspaced`).
     !isempty(v.marks) && k == Int(' ') && return stage!(v)
     TermInput.handle!(c, k) === :ok && return :ok
     k == 27 && return :pop
