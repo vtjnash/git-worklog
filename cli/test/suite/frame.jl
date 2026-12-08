@@ -1590,21 +1590,24 @@ end
     @test occursin(st.items[tall].ref, f[L.ly + at])
     @test W.hitpane(L, 3, L.my + 1)[1] === :meta
     @test W.hitpane(L, 3, L.my) === nothing       # its border is not a list row
-    # A column short of the list, whose border shows beside it to its corner,
-    # and blank under that.
-    @test L.mw == L.lw - 1
-    mr = TermInput.boxstyle().mid.right
-    edge = [collect(unstyled(f[y]))[L.lw] for y in L.my:(L.my + L.mh - 1)]
+    # Over the list a column short of it, whose border shows beside it to
+    # its corner; there the pane steps back out to the list's width.
+    bx = TermInput.boxstyle()
+    mr = bx.mid.right
+    edge(c) = [collect(unstyled(f[y]))[c] for y in L.my:(L.my + L.mh - 1)]
     inlist = L.ly + L.lh - L.my                   # rows of it beside the list
-    @test all(in((mr, W.TermIFrame.thumbglyph(mr))), edge[1:inlist-1])
-    @test edge[inlist] == TermInput.boxstyle().bottom.right
-    @test all(==(' '), edge[inlist+1:end])
+    @test all(in((mr, W.TermIFrame.thumbglyph(mr))), edge(L.lw)[1:inlist-1])
+    @test edge(L.lw)[inlist] == bx.bottom.right
+    @test edge(L.lw - 1)[1] == bx.top.right
+    @test all(==(mr), edge(L.lw - 1)[2:inlist])
+    @test edge(L.lw - 1)[inlist + 1] == bx.bottom.left
+    @test edge(L.lw)[inlist + 1] == bx.top.right
+    @test all(==(mr), edge(L.lw)[inlist+2:end-1])
     @test W.hitpane(L, L.lw, L.my + 1) === nothing   # the list's border, not a row
     # Off it, the pane goes back to its slot and the list is where it was.
     top = st.top
     st.sel = short; frame(st, w, h)
     @test W.layout(st, w, h).lh == L.lh && W.layout(st, w, h).lvh == L.lh - 2
-    @test W.layout(st, w, h).mw == L.lw
     @test st.top == top
     # A new size forgets the hold: the lines wrap to the width, the bound is
     # the height.

@@ -553,18 +553,26 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
                     focused = st.focus === :list, thumb = lthumb)
     # Its box ends where its slot does, and a box taller than the slot is
     # laid over the foot of the list's - its bottom border and the rows above
-    # it - rather than the list being cut short for it. A column short of it,
-    # with the list's own right border beside it and the slot's blank under
-    # that, so the list reads as behind it and its scroll bar is not covered.
+    # it - rather than the list being cut short for it. The part over the list
+    # is a column short of it, with the list's own right border beside it, so
+    # the list reads as behind it and its scroll bar is not covered; where the
+    # list ends the pane's edge steps back out to the slot's, `╰╮`. Its lines
+    # are wrapped a column short everywhere (`metaw`), so the step cuts only
+    # the pad.
     if L.mh > 0
-        mbox = footer!(bordered(first(mlines, L.mh - 2), L.mw, L.mh,
+        mbox = footer!(bordered(first(mlines, L.mh - 2), lw, L.mh,
                                 it === nothing ? "meta" : string("meta  ", it.ref);
                                 focused = false), meta_stamp(st, it, at))
         keep = L.my - L.ly
-        if L.mw < lw
-            for k in eachindex(mbox)
+        if keep < lh
+            box = TermInput.boxstyle()
+            edge(c) = faced(TermInput.pinned(c), TermInput.CHROME[].quiet)
+            for k in 1:(lh - keep + 1)
                 y = keep + k
-                mbox[k] = rowcat(mbox[k], y <= lh ? rowtail(left[y], 1) : row(" "))
+                mbox[k] = rowcat(rowhead(mbox[k], lw - 2),
+                                 y <= lh ? rowcat(edge(k == 1 ? box.top.right : box.mid.right),
+                                                  rowtail(left[y], 1)) :
+                                           rowcat(edge(box.bottom.left), edge(box.top.right)))
             end
         end
         resize!(left, keep)
