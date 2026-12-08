@@ -2234,14 +2234,13 @@ function merge_state(url::AbstractString; ttl = 30.0, keep = ttl)
         "      author { login ... on User { id name email } ... on Bot { id } }\n      " *
         _MERGE_TEXT *
         "repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed }\n" *
-        "  } }\n  viewer { id login name email } }";
+        "  } } }";
         vars = Dict{String,Any}("u" => String(url), "n" => num))
     r = jobj(d, :resource)
     id = jstr(r, :id)
     id === nothing && return nothing
     rp = jobj(r, :repository)
     au = jobj(r, :author)
-    me = jobj(d, :viewer)
     allowed = String[m for m in MERGE_METHODS
                      if jbool(rp, m == "SQUASH" ? :squashMergeAllowed :
                                   m == "MERGE" ? :mergeCommitAllowed : :rebaseMergeAllowed, false)]
@@ -2273,9 +2272,7 @@ function merge_state(url::AbstractString; ttl = 30.0, keep = ttl)
         "checks_failing" => checks_failing, "checks_waiting" => checks_waiting,
         "methods" => allowed, "text" => txt,
         "author" => jstr(au, :login, ""), "author_id" => jstr(au, :id, ""),
-        "author_name" => jstr(au, :name, ""), "author_email" => jstr(au, :email, ""),
-        "viewer" => jstr(me, :login, ""), "viewer_id" => jstr(me, :id, ""),
-        "viewer_name" => jstr(me, :name, ""), "viewer_email" => jstr(me, :email, ""))
+        "author_name" => jstr(au, :name, ""), "author_email" => jstr(au, :email, ""))
     cache_put(key, v)
     _merge_shape(v)
 end
@@ -2284,25 +2281,23 @@ end
 of its own so that the field is not `Any`; `merge_info` makes one, with the
 defaults a test leaves out.
 
-`author` is who opened it and `viewer` who would merge it, each as `(login,
-node id, profile name, public email)`: what `merge_authors` needs to ask
-after them, carried
-here because this query is answering anyway and the node id is the one thing
-a commit history can be filtered by."""
+`author` is who opened it, as `(login, node id, profile name, public email)`:
+what `merge_author` needs to ask after them, carried here because this query
+is answering anyway and the node id is the one thing a commit history can be
+filtered by."""
 const MergeInfo = @NamedTuple{id::String, oid::String, state::String, draft::Bool,
                               mergeable::String, status::String, base::String,
                               commits::Int, stack::Bool, methods::Vector{String},
                               text::Dict{String,Tuple{String,String}},
-                              author::NTuple{4,String}, viewer::NTuple{4,String},
+                              author::NTuple{4,String},
                               review::String, unresolved::Int, threads_rule::String,
                               checks_failing::Int, checks_waiting::Int}
 merge_info(; id = "", oid = "", state = "", draft = false, mergeable = "UNKNOWN",
            status = "UNKNOWN", base = "", commits = 0, stack = false, methods = String[],
-           text = Dict{String,Tuple{String,String}}(), author = ("", "", "", ""),
-           viewer = ("", "", "", ""), review = "", unresolved = 0, threads_rule = "",
+           text = Dict{String,Tuple{String,String}}(), author = ("", "", "", ""), review = "", unresolved = 0, threads_rule = "",
            checks_failing = 0, checks_waiting = 0) =
     MergeInfo((id, oid, state, draft, mergeable, status, base, commits, stack, methods, text,
-               author, viewer, review, unresolved, threads_rule, checks_failing, checks_waiting))
+               author, review, unresolved, threads_rule, checks_failing, checks_waiting))
 
 """The required checks on a pull request's head, as `(failing, waiting)`, off
 `merge_state`'s answer `r`: each counted once by its name - a check that ran
@@ -2347,8 +2342,6 @@ _merge_shape(v) = merge_info(id = something(jstr(v, :id)), oid = something(jstr(
                              text = merge_text(jobj(v, :text)),
                              author = (jstr(v, :author, ""), jstr(v, :author_id, ""),
                                        jstr(v, :author_name, ""), jstr(v, :author_email, "")),
-                             viewer = (jstr(v, :viewer, ""), jstr(v, :viewer_id, ""),
-                                       jstr(v, :viewer_name, ""), jstr(v, :viewer_email, "")),
                              review = jstr(v, :review, ""),
                              unresolved = jint(v, :unresolved, 0),
                              threads_rule = jstr(v, :threads_rule, ""),
@@ -2365,99 +2358,84 @@ function merge_text(t)
     out
 end
 
-"""Who a commit is put down as written by: `sure` when it is what GitHub will
-write, and not when it is the best guess there is."""
-const MergeAuthor = @NamedTuple{name::String, email::String, sure::Bool}
+"""Who a commit is put down as written by: one email when it is what GitHub
+will write, and otherwise every one it might be, likeliest first - none when
+there is nothing to go on."""
+const MergeAuthor = @NamedTuple{name::String, emails::Vector{String}, sure::Bool}
 
 """
-    merge_authors(url, ms) -> Dict(method => [MergeAuthor])
+    merge_author(url, ms) -> MergeAuthor, or nothing
 
-Who the commit each operation makes will say wrote it.
+Who a squash of it will say wrote it: whoever opened the pull request. The
+one operation this is asked for - a merge commit is by whoever merges it,
+which is you, and a rebase keeps each commit's author, and neither is news.
 
 No field of the API says, and github.com shows it only because the page is
-the one asking. What GitHub does: a squash is authored by whoever opened the
-pull request, a merge commit by whoever merges it, and a rebase keeps each
-commit's own author. The name is the account's profile name, or its login.
-The email is the account's *primary* one - not its public one, and not the one
+the one asking. The name is the account's profile name, or its login. The
+email is the account's *primary* one - not its public one, and not the one
 on its commits - or its `users.noreply` address when it keeps its email
 private; and nobody else's primary email is readable.
 
 What is readable is the last commit GitHub itself wrote for them on the same
 branch - committed by `noreply@github.com` - whose author email is the one it
 chose then, and that is the answer, `sure`. It is stale only if they have
-changed their primary email since. Without one, the email is a guess, and said
-as one, in this order: one of their own commits carries, then their public
-profile email, then a `users.noreply` address off their commits - last,
-because that is the address their git is set to and says nothing about which
-one GitHub has as primary (libuv#5492: commits by the noreply address, squashed
-as the public one). The public one is not first because it need not be the
-primary either (julia#65524: public `hello@f4rel.dev`, squashed as the email on
-the commits). Without any of them, there is a name and no email.
+changed their primary email since. Without one, it is any of several, and
+all of them are listed, likeliest first: the emails their own commits carry,
+then their public profile email, then their `users.noreply` address. The
+public one is not first because it need not be the primary (julia#65524:
+public `hello@f4rel.dev`, squashed as the email on the commits), and not left
+out because it often is (libuv#5492: commits by the noreply address, squashed
+as the public one). The noreply address is last and always there - made from
+the account's id when no commit carries it - since it is what GitHub uses
+for an account that keeps its email private, and on a commit it is only
+what somebody's git was set to.
 
 One query, made when `M` is pressed and not with `merge_state`, which the
 metadata pane asks behind every open pull request it shows. Cached for ten
 minutes: who the people are does not change while a message is written.
-Nothing at all - no request - for a `merge_state` answer without the node ids
-in it, which is a cache entry from before they were asked for.
+Nothing at all - no request - for a `merge_state` answer without the node id
+in it, which is a cache entry from before it was asked for.
 """
-function merge_authors(url::AbstractString, ms)
-    out = Dict{String,Vector{MergeAuthor}}()
-    (aid, vid) = (ms.author[2], ms.viewer[2])
-    isempty(aid) && isempty(vid) && return out
-    key = string("mergeauthors:", url)
+function merge_author(url::AbstractString, ms)::Union{Nothing,MergeAuthor}
+    (login, id, name, public) = ms.author
+    isempty(id) && return nothing
+    key = string("mergeauthor:", url)
     hit = cache_get(key, 600.0)
     d = if hit === nothing
-        hist(k, id) = isempty(id) ? "" :
-            string(k, ": history(first: 20, author: {id: \"", id, "\"}) { nodes { ",
-                   "author { name email } committer { email } } }\n")
         v = gh_graphql(
-            "query(\$u: URI!) { resource(url: \$u) { ... on PullRequest {\n" *
-            "  commits(first: 100) { nodes { commit { author { name email user { login } } } } }\n" *
-            "  baseRef { target { ... on Commit {\n" * hist("a", aid) * hist("v", vid) *
-            "  } } } } } }"; vars = Dict{String,Any}("u" => String(url)))
+            "query(\$u: URI!, \$a: ID!) { who: node(id: \$a) { ... on User { databaseId } }\n" *
+            "  resource(url: \$u) { ... on PullRequest {\n" *
+            "  commits(first: 100) { nodes { commit { author { email user { login } } } } }\n" *
+            "  baseRef { target { ... on Commit {\n" *
+            "    history(first: 20, author: {id: \$a}) { nodes { author { email } committer { email } } }\n" *
+            "  } } } } } }"; vars = Dict{String,Any}("u" => String(url), "a" => id))
         cache_put(key, v)
     else
         hit[1]
     end
     r = jobj(d, :resource)
-    cs = Any[jobj(jobj(n, :commit), :author) for n in jlist(jobj(r, :commits), :nodes)]
-    tip = jobj(jobj(r, :baseRef), :target)
-    merge_person!(out, "SQUASH", ms.author, jobj(tip, :a), cs)
-    merge_person!(out, "MERGE", ms.viewer, jobj(tip, :v), cs)
-    seen = Set{Tuple{String,String}}()
-    rb = MergeAuthor[]
-    for c in cs
-        p = (jstr(c, :name, ""), jstr(c, :email, ""))
-        p in seen || (push!(seen, p); push!(rb, (name = p[1], email = p[2], sure = true)))
-    end
-    isempty(rb) || (out["REBASE"] = rb)
-    out
-end
-
-"""One person's line of `merge_authors`, under `method`: GitHub's last choice
-for them on this branch, else a guess, in the order `merge_authors` gives."""
-function merge_person!(out, method::String, who::NTuple{4,String}, hist, cs::Vector{Any})
-    (login, id, name, public) = who
-    isempty(id) && return out
+    ns = jlist(jobj(jobj(jobj(r, :baseRef), :target), :history), :nodes)
     nm = isempty(name) ? login : name
-    ns = jlist(hist, :nodes)
     for n in ns
         jstr(jobj(n, :committer), :email, "") == "noreply@github.com" || continue
         e = jstr(jobj(n, :author), :email, "")
-        isempty(e) || return (out[method] = [(name = nm, email = e, sure = true)]; out)
+        isempty(e) || return (name = nm, emails = [e], sure = true)
     end
     # Every email their own commits carry, the branch's and then the pull
-    # request's, in that order.
+    # request's, in that order; then the public one; then the noreply ones.
     own = String[jstr(jobj(n, :author), :email, "") for n in ns]
-    for c in cs
+    for n in jlist(jobj(r, :commits), :nodes)
+        c = jobj(jobj(n, :commit), :author)
         jstr(jobj(c, :user), :login, "") == login && push!(own, jstr(c, :email, ""))
     end
-    filter!(!isempty, own)
     noreply(e) = endswith(lowercase(e), "@users.noreply.github.com")
-    e = something(findfirst(!noreply, own), 0)
-    guess = e > 0 ? own[e] : !isempty(public) ? public : isempty(own) ? "" : own[1]
-    out[method] = [(name = nm, email = guess, sure = false)]
-    out
+    es = String[e for e in own if !isempty(e) && !noreply(e)]
+    isempty(public) || push!(es, public)
+    append!(es, (e for e in own if noreply(e)))
+    uid = jint(jobj(d, :who), :databaseId, 0)
+    any(noreply, es) || uid == 0 ||
+        push!(es, string(uid, "+", login, "@users.noreply.github.com"))
+    (name = nm, emails = unique(lowercase, es), sure = false)
 end
 
 """Merge it, with the message that was written for it.

@@ -790,11 +790,11 @@ hint after `^x:` is where the next press goes, not where this one is. A
 `don't squash` label is the item's own warning, `merge_squash_warning`, and
 sits after the operation it is about.
 
-Under it, who the commit will say wrote it, which changes with the operation
-and so is rewritten with it: `merge_author_line`.
+Under it, while squashing, who the commit will say wrote it, which goes and
+comes back with the operation: `merge_author_line`.
 """
 merge_head(ms, method::AbstractString, labels::AbstractVector = String[],
-           au = Dict{String,Vector{Events.MergeAuthor}}()) =
+           au::Union{Nothing,Events.MergeAuthor} = nothing) =
     TermInput.notetext([merge_line(ms, method, labels),
                         ms.stack ? string(merge_reason(ms), " · ^s copies this to paste there") :
                                    merge_reason(ms),
@@ -808,35 +808,32 @@ merge_line(ms, method::AbstractString, labels::AbstractVector) =
            length(ms.methods) == 1 ? "" :
            string(" · ^x: ", Events.merge_label(nextmethod(ms, method, 1))))
 
-"""Who the commit will say wrote it, as `Events.merge_authors` found out, or
-`nothing` - an empty row - where it could not: a merge is not held up by not
+"""Who a squash will say wrote it, as `Events.merge_author` found out, or
+`nothing` - no row - where it could not: a merge is not held up by not
 knowing whose name goes on it, and asking is not worth a refusal of its own."""
-merge_who(it::Item, ms) =
+merge_who(it::Item, ms)::Union{Nothing,Events.MergeAuthor} =
     try
-        Events.merge_authors(it.url, ms)
+        Events.merge_author(it.url, ms)
     catch e
         e isa InterruptException && rethrow()
-        Dict{String,Vector{Events.MergeAuthor}}()
+        nothing
     end
 
-"""`author    Name <email>`, for the operation about to happen: a label and
-its value, the way every row under the question at the end is laid out.
+"""`author    Name <email>`, while squashing: a label and its value, the way
+every row under the question at the end is laid out.
 
-A rebase writes no commit of its own, so its line is the authors the commits
-already have. An email that is only a guess says so - `probably` - because the
-one GitHub will use is the account's primary, and a guess at it is not it;
-and one that is not known at all is left off rather than invented.
+Only a squash. A merge commit is by whoever merges it - your own name, on a
+screen where you are the one pressing the key - and a rebase keeps the
+authors the commits already have; neither tells you anything, and a name on
+the screen reads as somebody to check. Where GitHub's choice is not known,
+every email it might be is there, likeliest first and joined by `or` - the
+one it will use is the account's primary, and a single guess at it would
+read as the answer.
 """
-function merge_author_line(au, method::AbstractString)
-    as = get(au, method, Events.MergeAuthor[])
-    isempty(as) && return ""
-    one(a) = isempty(a.email) ? a.name :
-             string(a.name, a.sure ? " <" : ", probably <", a.email, ">")
-    method == "REBASE" || return noterow("author", one(as[1]))
-    noterow(length(as) == 1 ? "author" : "authors",
-            string(join(one.(first(as, 2)), ", "),
-                   length(as) > 2 ? string(" and ", length(as) - 2, " more") : "",
-                   ", as committed"))
+function merge_author_line(au::Union{Nothing,Events.MergeAuthor}, method::AbstractString)
+    (au === nothing || method != "SQUASH") && return ""
+    noterow("author", isempty(au.emails) ? au.name :
+                      string(au.name, " ", join(string.("<", au.emails, ">"), " or ")))
 end
 
 """Is one of `labels` the author asking that the commits be kept as they are?
@@ -895,7 +892,7 @@ presses to any of them, and the two repos this is used on daily allow two.
 """
 function merge_cycle!(v::EditorView, ctrl::Controller, ms, cur::Ref{String}, dir::Int,
                       labels::AbstractVector = String[],
-                      au = Dict{String,Vector{Events.MergeAuthor}}())
+                      au::Union{Nothing,Events.MergeAuthor} = nothing)
     nxt = nextmethod(ms, cur[], dir)
     swap = () -> begin
         settext!(v.buf, merge_message(ms, nxt))

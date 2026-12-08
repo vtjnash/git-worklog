@@ -861,67 +861,63 @@ end
     @test W.text(cv) == "short\nlines"
 end
 
-@testset "the merge composer says whose name goes on the commit" begin
+@testset "the merge composer says whose name goes on a squash" begin
     # No field of the API says. GitHub uses the account's primary email, which
     # is readable for nobody else, so the answer is the last commit GitHub
     # itself wrote for them on the branch - and anything else is a guess.
     url = "https://github.com/o/r/pull/9"
     ms = W.Events.merge_info(id = "PR_9", methods = ["SQUASH", "MERGE", "REBASE"],
-                             author = ("opener", "U_a", "Open Er", ""),
-                             viewer = ("me", "U_v", "", ""))
-    node(name, email, by) = Dict("author" => Dict("name" => name, "email" => email),
-                                 "committer" => Dict("email" => by))
-    commit(name, email, login) = Dict("commit" => Dict("author" => Dict(
-        "name" => name, "email" => email, "user" => Dict("login" => login))))
-    cached(a, v) = W.cache_put(string("mergeauthors:", url), Dict("resource" => Dict(
-        "commits" => Dict("nodes" => [commit("op", "op@laptop", "opener"),
-                                      commit("op", "op@laptop", "opener"),
-                                      commit("Co", "co@x", "co")]),
-        "baseRef" => Dict("target" => Dict("a" => Dict("nodes" => a),
-                                           "v" => Dict("nodes" => v))))))
-    cached([node("op", "op@laptop", "op@laptop"), node("Open Er", "primary@x", "noreply@github.com")],
-           [])
-    au = W.Events.merge_authors(url, ms)
-    # A squash is the opener's, by GitHub's last choice for them and not by the
-    # email their own commits carry; the name is their profile's.
-    @test W.merge_author_line(au, "SQUASH") == W.noterow("author", "Open Er <primary@x>")
-    # A merge commit is whoever merges it. Nothing to go on is a name with no
-    # email - the login, without a profile name - and not an invented one.
-    @test W.merge_author_line(au, "MERGE") == W.noterow("author", "me")
-    # A rebase keeps every commit's own, each once.
-    @test W.merge_author_line(au, "REBASE") == W.noterow("authors", "op <op@laptop>, Co <co@x>, as committed")
-    # Their own pushes and no commit by GitHub: an email of theirs, said as a guess.
-    cached([node("op", "op@laptop", "op@laptop")], [node("Me", "me@desk", "me@desk")])
-    au = W.Events.merge_authors(url, ms)
-    @test W.merge_author_line(au, "SQUASH") == W.noterow("author", "Open Er, probably <op@laptop>")
-    @test W.merge_author_line(au, "MERGE") == W.noterow("author", "me, probably <me@desk>")
-    # A noreply address on their commits is their git's setting and says
-    # nothing about GitHub's choice, so a public profile email comes before it -
-    # and an email their commits carry comes before that, the public one not
-    # being the primary either (libuv#5492; julia#65524).
-    msp = W.Events.merge_info(id = "PR_9", methods = ["SQUASH"], viewer = ms.viewer,
-                              author = ("opener", "U_a", "Open Er", "pub@x"))
-    cached([node("op", "1+op@users.noreply.github.com", "x")], [])
-    @test W.merge_author_line(W.Events.merge_authors(url, msp), "SQUASH") ==
-          W.noterow("author", "Open Er, probably <op@laptop>")
-    W.cache_put(string("mergeauthors:", url), Dict("resource" => Dict(
-        "commits" => Dict("nodes" => [commit("op", "1+op@users.noreply.github.com", "opener")]),
-        "baseRef" => Dict("target" => Dict("a" => Dict("nodes" => []))))))
-    @test W.merge_author_line(W.Events.merge_authors(url, msp), "SQUASH") ==
-          W.noterow("author", "Open Er, probably <pub@x>")
-    @test W.merge_author_line(W.Events.merge_authors(url, ms), "SQUASH") ==
-          W.noterow("author", "Open Er, probably <1+op@users.noreply.github.com>")
-    cached([node("op", "op@laptop", "op@laptop")], [node("Me", "me@desk", "me@desk")])
-    au = W.Events.merge_authors(url, ms)
-    # It is the composer's last note line, rewritten with the operation.
-    note = W.merge_head(ms, "SQUASH", String[], au)
-    @test occursin("squash and merge", note) &&
-          endswith(String(note), string("\n", W.noterow("author", "Open Er, probably <op@laptop>")))
-    @test endswith(String(W.merge_head(ms, "MERGE", String[], au)),
-                   string("\n", W.noterow("author", "me, probably <me@desk>")))
-    # A merge state without the people in it - a cache entry from before they
+                             author = ("opener", "U_a", "Open Er", ""))
+    node(email, by) = Dict("author" => Dict("email" => email), "committer" => Dict("email" => by))
+    commit(email, login) = Dict("commit" => Dict("author" => Dict(
+        "email" => email, "user" => Dict("login" => login))))
+    cached(hist, commits = [commit("op@laptop", "opener"), commit("co@x", "co")]; uid = 7) =
+        W.cache_put(string("mergeauthor:", url), Dict(
+            "who" => uid == 0 ? nothing : Dict("databaseId" => uid),
+            "resource" => Dict("commits" => Dict("nodes" => commits),
+                               "baseRef" => Dict("target" => Dict(
+                                   "history" => Dict("nodes" => hist))))))
+    line(ms, m = "SQUASH") = W.merge_author_line(W.Events.merge_author(url, ms), m)
+    nr = "7+opener@users.noreply.github.com"
+
+    # GitHub's last choice for them, and only that - not the email their own
+    # commits carry; the name is their profile's.
+    cached([node("op@laptop", "op@laptop"), node("primary@x", "noreply@github.com")])
+    @test line(ms) == W.noterow("author", "Open Er <primary@x>")
+    # Only a squash: a merge commit is yours and a rebase keeps the commits'
+    # own, and your own name on the screen reads as somebody to check.
+    @test line(ms, "MERGE") == "" && line(ms, "REBASE") == ""
+    # No commit by GitHub: every email it might be, likeliest first - theirs
+    # off their commits, once each, and the noreply address GitHub uses for an
+    # account that keeps its email private, made from the account's id.
+    cached([node("op@laptop", "op@laptop"), node("OP@laptop", "x")])
+    @test line(ms) == W.noterow("author", "Open Er <op@laptop> or <$nr>")
+    # The public one after the commits' and before the noreply, which on a
+    # commit is only what their git was set to (libuv#5492; julia#65524).
+    msp = W.Events.merge_info(id = "PR_9", author = ("opener", "U_a", "Open Er", "pub@x"))
+    cached([node("1+op@users.noreply.github.com", "x")])
+    @test line(msp) == W.noterow("author",
+        "Open Er <op@laptop> or <pub@x> or <1+op@users.noreply.github.com>")
+    cached([], [commit("1+op@users.noreply.github.com", "opener")])
+    @test line(msp) == W.noterow("author", "Open Er <pub@x> or <1+op@users.noreply.github.com>")
+    # Nothing to go on but the account: the login, without a profile name,
+    # and its noreply address - and without even the id, no email at all
+    # rather than an invented one.
+    anon = W.Events.merge_info(id = "PR_9", author = ("opener", "U_a", "", ""))
+    cached([], [])
+    @test line(anon) == W.noterow("author", "opener <$nr>")
+    cached([], []; uid = 0)
+    @test line(anon) == W.noterow("author", "opener")
+
+    # It is the composer's last note line while squashing, and goes with `^x`.
+    cached([node("primary@x", "noreply@github.com")])
+    au = W.Events.merge_author(url, ms)
+    @test endswith(String(W.merge_head(ms, "SQUASH", String[], au)),
+                   string("\n", W.noterow("author", "Open Er <primary@x>")))
+    @test !occursin("author", W.merge_head(ms, "MERGE", String[], au))
+    # A merge state without the person in it - a cache entry from before they
     # were asked for - asks nothing, and says nothing.
-    @test isempty(W.Events.merge_authors(url, W.Events.merge_info(id = "PR_9")))
+    @test W.Events.merge_author(url, W.Events.merge_info(id = "PR_9")) === nothing
     @test !occursin("author", W.merge_head(ms, "SQUASH"))
 end
 
