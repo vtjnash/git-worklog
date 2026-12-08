@@ -726,14 +726,14 @@ function update_offer(it::Item, w, pr::AbstractString, ctrl, kind::Symbol, mkcmd
                       " not in ", at, ", and is ", lag.behind, " behind it",
                       r isa String && !isempty(r) ? string(" \u00b7 ", r) : "")
     end
-    lease = lease_note(target, it.repo, b)
     rows === nothing && (rows = session_list())
-    theirs = taken_note(it, target, kind, rows)
-    notes = vcat([string(b, " is ", lag.behind, " commit", lag.behind == 1 ? "" : "s",
-                         " behind ", at, ", pushed from somewhere else")],
-                 isempty(theirs) ? String[] : [theirs], status_preview(target),
-                 [string("y runs git merge --ff-only there")],
-                 isempty(lease) ? String[] : [lease])
+    # The copy's facts under a label each, then what `y` runs, then the
+    # lease's warning, each set apart: see `checkout_offer`.
+    notes = Any[noterow("behind", string(lag.behind, " commit", lag.behind == 1 ? "" : "s",
+                                         " behind ", at, ", pushed from somewhere else")),
+                taken_note(it, target, kind, rows)..., status_preview(target)...,
+                [noterow("y runs", "git merge --ff-only")],
+                lease_note(target, it.repo, b)]
     push_view!(ctrl, ConfirmView(
         string("Fast-forward ", b, " in ", name, "?"), notes,
         ["yY" => () -> say(fastforward_session!(it, target, b, tip, ctrl, kind, mkcmd)),
@@ -742,19 +742,31 @@ function update_offer(it::Item, w, pr::AbstractString, ctrl, kind::Symbol, mkcmd
     ""
 end
 
-"""One line for a question about opening a session in the copy at `target`:
+"""The rows for a question about opening a session in the copy at `target`:
 whose sessions are running there already, when they are another item's
-(`taken_in`), and that going in takes the one of this `kind` over. Or `""`,
-with nothing of anybody else's there."""
-function taken_note(it::Item, target::AbstractString, kind::Symbol, rows)
+(`taken_in`), and that going in takes the one of this `kind` over. None, with
+nothing of anybody else's there.
+
+`owner` is the item the copy's branch is, which the row above already names:
+its sessions are said by their kind alone, since a question that named the
+same pull request on two rows running had a reader looking for the second one.
+"""
+function taken_note(it::Item, target::AbstractString, kind::Symbol, rows;
+                    owner::AbstractString = "")
     theirs = taken_in(it, target, rows)
-    isempty(theirs) && return ""
+    isempty(theirs) && return String[]
     k = kind === :agent ? "agent" : "shell"
-    parts = [string(r.item, "'s ", r.kind == "agent" ? "agent" : "shell")
-             for r in sort(theirs; by = x -> (x.item, x.kind))]
-    string(join(parts, " and "), length(parts) == 1 ? " is" : " are", " running here",
-           any(r -> (r.kind == "agent" ? "agent" : "shell") == k, theirs) ?
-               string(" \u00b7 going in takes the ", k, " over") : "")
+    kindof(r) = r.kind == "agent" ? "agent" : "shell"
+    byitem = Dict{String,Vector{String}}()
+    for r in theirs
+        push!(get!(byitem, r.item, String[]), kindof(r))
+    end
+    parts = [string(ref == owner ? "" : string(ref, "'s "), join(sort(unique(ks); rev = true), " and "))
+             for (ref, ks) in sort!(collect(byitem); by = first)]
+    out = [noterow("running", join(parts, ", "))]
+    any(r -> kindof(r) == k, theirs) &&
+        push!(out, noterow("", string("going in takes the ", k, " over")))
+    out
 end
 
 """Whether the mux row `r` is a session of the item's in the copy at `path`,
@@ -846,16 +858,21 @@ function checkout_offer(it::Item, w, pr::AbstractString, ctrl, kind::Symbol, mkc
     end
     name = basename(rstrip(target, '/'))
     owner = branch_owner(it, w, branch_index(items), tr)
-    on = isempty(wbranch) ? string(name, " is detached") :
-         string(name, " is on ", wbranch,
-                owner === nothing ? "" : string(" \u00b7 ", owner.ref, "'s"))
-    lease = it.is_pr ? lease_note(target, it.repo, pr) : ""
     rows === nothing && (rows = session_list())
-    theirs = taken_note(it, target, kind, rows)
-    notes = vcat([on], isempty(theirs) ? String[] : [theirs], status_preview(target),
-                 [string("y runs ", it.is_pr ? string("gh pr checkout ", it.number) :
-                                              string("git checkout ", pr), " there")],
-                 isempty(lease) ? String[] : [lease])
+    # Three paragraphs: the copy as it is - its branch and whose, what is
+    # running in it, its head and its changes - under a label each; what `y`
+    # runs; and the lease's warning, when there is one. The item the branch
+    # is is named once, on the branch's row, and the sessions under it go by
+    # their kind.
+    notes = Any[noterow("now on", isempty(wbranch) ? "a detached head" :
+                                  string(wbranch, owner === nothing ? "" :
+                                                  string(" \u00b7 ", owner.ref, "'s"))),
+                taken_note(it, target, kind, rows;
+                           owner = owner === nothing ? "" : owner.ref)...,
+                status_preview(target)...,
+                [noterow("y runs", it.is_pr ? string("gh pr checkout ", it.number) :
+                                              string("git checkout ", pr))],
+                it.is_pr ? lease_note(target, it.repo, pr) : String[]]
     push_view!(ctrl, ConfirmView(
         string("Check out ", pr, " in ", name, "?"), notes,
         ["yY" => () -> say(checkout_session!(it, target, pr, ctrl, kind, mkcmd)),

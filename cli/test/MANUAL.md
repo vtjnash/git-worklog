@@ -159,9 +159,9 @@ through `gh` for real. `t` on the named kind of item; `git worktree remove
 -f -f` (they are locked) and `git branch -D` afterwards.
 
 - **a PR into a copy on master**: someone else's PR, head never fetched, the
-  main copy on `master`. The question shows `<copy> is on master`, `git
-  status`, `y runs gh pr checkout <N> there`. `y`: the shell opens on the
-  PR's branch.
+  main copy on `master`. The question shows `now on  master`, the head and
+  the changes, and `y runs  gh pr checkout <N>` set apart below them. `y`:
+  the shell opens on the PR's branch.
 - **a fork's branch into a fresh worktree**: a fork PR whose branch name is
   not here; `w`, `+ a new worktree …`, a path. gh makes it (`git worktree
   list`), the shell opens in it on the branch; no `invalid reference`.
@@ -431,9 +431,9 @@ the end of a line.
 ## 28. `M` on a pull request in a stack
 
 The bottom one of a stack: the pane's `mergeable` row says `via stack`, in
-yellow; `M` opens the composer on GitHub's message with `via stack` leading
-its note, and `^s` copies the message, to paste on github.com, rather than
-merging.
+yellow; `M` opens the composer on GitHub's message with `in a stack` on the
+second row of its note, and `^s` copies the message, to paste on github.com,
+rather than merging.
 
 *2026-10-06*: pass.
 

@@ -599,6 +599,32 @@ function merge_note(ms)
     "computing"                 # GitHub's, lazily, on being asked; ask again
 end
 
+"""The same answer as `merge_note`, as a sentence, for the merge composer and
+the question after it.
+
+`merge_note` is a word for the pane's `mergeable` row, where the label says
+what the word is about. Under a title that says "Merge", "clean" was a word
+with no question in front of it - clean of what - so here each answer says
+what it is about, and what is in the way when something is.
+"""
+function merge_reason(ms)
+    ms.draft && return "a draft — GitHub will refuse to merge it"
+    ms.stack && return "in a stack — GitHub merges it only through the stack, on github.com"
+    ms.status == "CLEAN" &&
+        return "ready to merge — no conflicts, and the required checks and reviews pass"
+    ms.status == "HAS_HOOKS" &&
+        return "ready to merge — no conflicts, checks pass, and the base branch has hooks"
+    ms.status == "BEHIND" &&
+        return string("behind ", ms.base, " — it has to be brought up to date first")
+    ms.status == "BLOCKED" && return "blocked — a required review or check is missing"
+    ms.status == "DIRTY" && return string("conflicts with ", ms.base, " — resolve them first")
+    ms.status == "UNSTABLE" &&
+        return "mergeable — no conflicts, but checks that are not required are failing"
+    ms.mergeable == "CONFLICTING" && return string("conflicts with ", ms.base, " — resolve them first")
+    ms.mergeable == "MERGEABLE" && return "mergeable — no conflicts"
+    "GitHub is still working out whether it can be merged"
+end
+
 """The message for one operation, as one buffer: headline, blank line, body.
 
 A commit message is one thing to write and GitHub stores it as two, which is
@@ -711,8 +737,9 @@ one thing on that screen that could send the wrong merge.
 hint under the box already says that, and which operation is one press away is
 the thing worth knowing twice.
 
-In a stack it leads with that - `merge_note` says it - and with what `^s` does
-instead of merging.
+Three rows: the operation, then whether GitHub will take it
+(`merge_reason`), then whose name goes on it. In a stack the second says that,
+and what `^s` does instead of merging.
 
 A row, not a string: the operation is the one word on the line that `^x`
 changes and `^s` acts on, so it is bold, and it is the only word that is - the
@@ -725,14 +752,15 @@ and so is rewritten with it: `merge_author_line`.
 """
 merge_head(ms, method::AbstractString, labels::AbstractVector = String[],
            au = Dict{String,Vector{Events.MergeAuthor}}()) =
-    TermInput.notetext([merge_line(ms, method, labels), merge_author_line(au, method)])
+    TermInput.notetext([merge_line(ms, method, labels),
+                        ms.stack ? string(merge_reason(ms), " · ^s copies this to paste there") :
+                                   merge_reason(ms),
+                        merge_author_line(au, method)])
 
 merge_line(ms, method::AbstractString, labels::AbstractVector) =
-    rowcat(ms.stack ? string(merge_note(ms), ": ^s copies this to paste there · ") : "",
-           faced(Events.merge_label(method), THEME.bold),
+    rowcat(faced(Events.merge_label(method), THEME.bold),
            merge_squash_warning(method, labels),
            " · ", merge_lands(ms, method),
-           ms.stack ? "" : string(" · ", merge_note(ms)),
            method == "REBASE" ? " · no message to write" : "",
            length(ms.methods) == 1 ? "" :
            string(" · ^x: ", Events.merge_label(nextmethod(ms, method, 1))))
@@ -748,7 +776,8 @@ merge_who(it::Item, ms) =
         Dict{String,Vector{Events.MergeAuthor}}()
     end
 
-"""`author: Name <email>`, for the operation about to happen.
+"""`author    Name <email>`, for the operation about to happen: a label and
+its value, the way every row under the question at the end is laid out.
 
 A rebase writes no commit of its own, so its line is the authors the commits
 already have. An email that is only a guess says so - `probably` - because the
@@ -760,10 +789,11 @@ function merge_author_line(au, method::AbstractString)
     isempty(as) && return ""
     one(a) = isempty(a.email) ? a.name :
              string(a.name, a.sure ? " <" : ", probably <", a.email, ">")
-    method == "REBASE" || return string("author: ", one(as[1]))
-    string(length(as) == 1 ? "author" : "authors", ", as committed: ",
-           join(one.(first(as, 2)), ", "),
-           length(as) > 2 ? string(" and ", length(as) - 2, " more") : "")
+    method == "REBASE" || return noterow("author", one(as[1]))
+    noterow(length(as) == 1 ? "author" : "authors",
+            string(join(one.(first(as, 2)), ", "),
+                   length(as) > 2 ? string(" and ", length(as) - 2, " more") : "",
+                   ", as committed"))
 end
 
 """Is one of `labels` the author asking that the commits be kept as they are?
@@ -858,17 +888,18 @@ function merge_confirm(st::BState, ctrl::Controller, it::Item, ms,
                        method::AbstractString, body::AbstractString)
     (head, rest) = merge_split(body)
     push_view!(ctrl, ConfirmView(string("Merge ", it.ref, "?"),
-        [rowcat(faced(Events.merge_label(method), THEME.bold),
-                merge_squash_warning(method, it.labels), " · ", merge_lands(ms, method)),
-         merge_note(ms),
-         merge_author_line(merge_who(it, ms), method),
-         method == "REBASE" ? "the commits are replayed as they were written" :
-                              # The headline only. The body was on the screen
-                              # this one replaced, and repeating it would be a
-                              # box the length of the message asking about the
-                              # one line that names it.
-                              string("“", first(head, 70),
-                                     length(head) > 70 ? "…" : "", "”")],
+        # Two paragraphs: what happens and whether GitHub will take it, then
+        # what the commit will say. The headline only - the body was on the
+        # screen this one replaced, and repeating it would be a box the length
+        # of the message asking about the one line that names it - but all of
+        # the headline, wrapped under its label: cut at a width, it was cut
+        # in the middle of the words being agreed to.
+        [[rowcat(faced(Events.merge_label(method), THEME.bold),
+                 merge_squash_warning(method, it.labels), " · ", merge_lands(ms, method)),
+          merge_reason(ms)],
+         [merge_author_line(merge_who(it, ms), method),
+          method == "REBASE" ? noterow("message", "none; the commits are replayed as they were written") :
+                               noterow("headline", replace(head, r"\s*\n\s*" => " "))]],
         ["yY" => () -> merge_now!(st, ctrl, it, ms, method, body),
          # The composer, back with what was in it. Not a new one: this is the
          # box that was open a keystroke ago and the words in it are the same

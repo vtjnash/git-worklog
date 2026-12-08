@@ -457,9 +457,11 @@ end
                 cv = top()
                 @test cv isa W.ConfirmView
                 @test cv.title == string("Check out ", pr.branch, " in main?")
-                @test split(cv.note, '\n')[1] == "main is on master"
-                @test "clean" in split(cv.note, '\n')
-                @test occursin(string("gh pr checkout ", pr.number), split(cv.note, '\n')[end])
+                @test split(cv.note, '\n')[1] == W.noterow("now on", "master")
+                @test W.noterow("changes", "none") in split(cv.note, '\n')
+                # What `y` runs is a paragraph of its own, after the copy's facts.
+                @test split(cv.note, '\n')[end - 1] == ""
+                @test split(cv.note, '\n')[end] == W.noterow("y runs", string("gh pr checkout ", pr.number))
                 @test occursin("w another place", cv.hint)
                 for (w, h) in ((80, 24), (165, 50))
                     ls = split(frame(cv, w, h), "\n")
@@ -576,7 +578,7 @@ end
                 ch = top(); @test ch isa W.ChooseView
                 W.select!(ch, 1); W.handle!(ch, 13, ctrl); drop!(ch)
                 cv = top(); @test cv isa W.ConfirmView
-                @test split(cv.note, '\n')[1] == string("main is on ", pr2.branch, " \u00b7 ", pr2.ref, "'s")
+                @test split(cv.note, '\n')[1] == W.noterow("now on", string(pr2.branch, " \u00b7 ", pr2.ref, "\'s"))
                 @test W.handle!(cv, Int('w'), ctrl) === :pop; drop!(cv)
                 @test top() isa W.ChooseView
                 drop!(top())
@@ -624,7 +626,7 @@ end
                 ch = top(); @test ch isa W.ChooseView
                 W.select!(ch, 1); W.handle!(ch, 13, ctrl); drop!(ch)
                 cv = top(); @test cv isa W.ConfirmView
-                @test split(cv.note, '\n')[1] == "main is on master"
+                @test split(cv.note, '\n')[1] == W.noterow("now on", "master")
                 said[] = nothing
                 @test W.handle!(cv, Int('n'), ctrl) === :pop; drop!(cv)
                 @test top() isa W.PaneView && occursin("back in", string(said[]))
@@ -687,12 +689,14 @@ end
                 @test occursin(string("#", pr.number), unstyled(ch.options[1][1]))
                 W.select!(ch, 1); W.handle!(ch, 13, ctrl); drop!(ch)
                 cv = top(); @test cv isa W.ConfirmView
-                @test split(cv.note, '\n')[1] == string("main is on ", pr.branch, " \u00b7 ", pr.ref, "'s")
+                @test split(cv.note, '\n')[1] == W.noterow("now on", string(pr.branch, " \u00b7 ", pr.ref, "\'s"))
                 # And whose sessions are in there, since `y` or `n` takes
                 # the shell over: pr's agent and shell both, the shell named
-                # as the one going.
-                @test split(cv.note, '\n')[2] == string(pr.ref, "'s agent and ", pr.ref, "'s shell are running here",
-                                            " \u00b7 going in takes the shell over")
+                # as the one going - by their kind, since the row above
+                # names pr, and naming it again on each was the same pull
+                # request three times in two rows.
+                @test split(cv.note, '\n')[2:3] == [W.noterow("running", "shell and agent"),
+                                                    W.noterow("", "going in takes the shell over")]
                 touch(fail); said[] = nothing
                 @test W.handle!(cv, Int('y'), ctrl) === :pop; drop!(cv)
                 @test top() isa W.PaneView
@@ -737,7 +741,7 @@ end
                 @test W.enter_session(pr2, ctrl, :shell, sleep120, say; items = known) == ""
                 ch = top(); W.select!(ch, 1); W.handle!(ch, 13, ctrl); drop!(ch)
                 cv = top(); @test cv isa W.ConfirmView
-                @test split(cv.note, '\n')[1] == string("main is on ", pr.branch, " \u00b7 ", pr.ref, "'s")
+                @test split(cv.note, '\n')[1] == W.noterow("now on", string(pr.branch, " \u00b7 ", pr.ref, "\'s"))
                 said[] = nothing
                 @test W.handle!(cv, Int('y'), ctrl) === :pop; drop!(cv)
                 @test top() isa W.PaneView && occursin("checked out " * pr2.branch, string(said[]))
@@ -751,7 +755,7 @@ end
                 @test occursin(string("#", pr2.number), unstyled(ch.options[1][1]))
                 W.select!(ch, 1); W.handle!(ch, 13, ctrl); drop!(ch)
                 cv = top(); @test cv isa W.ConfirmView
-                @test split(cv.note, '\n')[1] == string("main is on ", pr2.branch, " \u00b7 ", pr2.ref, "'s")
+                @test split(cv.note, '\n')[1] == W.noterow("now on", string(pr2.branch, " \u00b7 ", pr2.ref, "\'s"))
                 said[] = nothing
                 @test W.handle!(cv, Int('y'), ctrl) === :pop; drop!(cv)
                 @test top() isa W.PaneView && occursin("checked out " * pr.branch, string(said[]))
@@ -763,7 +767,7 @@ end
                 ch = top(); @test ch isa W.ChooseView
                 W.select!(ch, 1); W.handle!(ch, 13, ctrl); drop!(ch)
                 cv = top(); @test cv isa W.ConfirmView
-                @test split(cv.note, '\n')[1] == string("main is on ", pr.branch, " \u00b7 ", pr.ref, "'s")
+                @test split(cv.note, '\n')[1] == W.noterow("now on", string(pr.branch, " \u00b7 ", pr.ref, "\'s"))
                 @test W.handle!(cv, 27, ctrl) === :pop; drop!(cv)
                 @test top() === shown
                 @test shell_of() == [pr.ref]
@@ -939,15 +943,15 @@ end
                 @test W.make_checkout!(ffpr, ctrl, :shell, sleep120, say, dest7; items = known) == ""
                 cv = top(); @test cv isa W.ConfirmView
                 @test cv.title == "Fast-forward ff in main-ff?"
-                @test split(cv.note, '\n')[1] == "ff is 1 commit behind wt#40's head, pushed from somewhere else"
+                @test split(cv.note, '\n')[1] == W.noterow("behind", "1 commit behind wt#40's head, pushed from somewhere else")
                 # The status between: the head the copy is on, and where the
                 # branch stands to its upstream - behind, and never having had
                 # the tip, which is a force push refused.
-                @test split(cv.note, '\n')[2] == string("head  ", first(f1, 7), " ff one")
-                @test split(cv.note, '\n')[3] == "1 behind origin/ff \u00b7 a force push would be refused: origin/ff has commits ff never had"
-                @test split(cv.note, '\n')[4] == "clean"
-                @test split(cv.note, '\n')[end - 1] == "y runs git merge --ff-only there"
-                @test split(cv.note, '\n')[end] == "fetches move origin/ff, which breaks --force-with-lease \u00b7 git config --global push.useForceIfIncludes true fixes it"
+                @test split(cv.note, '\n')[2] == W.noterow("head", string(first(f1, 7), " ff one"))
+                @test split(cv.note, '\n')[3] == W.noterow("upstream", "1 behind origin/ff \u00b7 a force push would be refused: origin/ff has commits ff never had")
+                @test split(cv.note, '\n')[4] == W.noterow("changes", "none")
+                @test split(cv.note, '\n')[end - 3] == W.noterow("y runs", "git merge --ff-only")
+                @test split(cv.note, '\n')[end] == "git config --global push.useForceIfIncludes true fixes it"
                 @test isempty(asked())
                 W.git(main, "config", "push.useForceIfIncludes", "true")
                 # `n` goes in as it is, and the place is looked at: the agent
@@ -984,9 +988,10 @@ end
                 drop!(top())
                 # Level with the upstream, the standing row is not there; and
                 # a branch rewound off the tip is one a force push would pass.
-                @test W.status_preview(dest7) == [string("head  ", first(f2, 7), " ff two"), "clean"]
+                @test W.status_preview(dest7) == [W.noterow("head", string(first(f2, 7), " ff two")),
+                                                  W.noterow("changes", "none")]
                 W.git(dest7, "reset", "--quiet", "--hard", f1)
-                @test W.status_preview(dest7)[2] == "1 behind origin/ff \u00b7 a force push would pass: ff had origin/ff's tip and moved off it"
+                @test W.status_preview(dest7)[2] == W.noterow("upstream", "1 behind origin/ff \u00b7 a force push would pass: ff had origin/ff's tip and moved off it")
                 W.git(dest7, "reset", "--quiet", "--hard", f2)
                 # And nothing more to ask, with or without a session there.
                 for r in W.session_list()
@@ -1150,14 +1155,16 @@ end
                                  repo = pr.repo, number = 43, title = "leased", branch = "lease",
                                  head = ltip)
                 W.git(main, "config", "push.useForceIfIncludes", "false")
-                @test occursin("fetches move origin/lease", W.lease_note(main, pr.repo, "lease"))
+                @test occursin("fetches move origin/lease", first(W.lease_note(main, pr.repo, "lease")))
                 @test W.enter_session(leasepr, ctrl, :shell, sleep120, say; items = known) == ""
                 ch = top(); @test ch isa W.ChooseView
                 W.select!(ch, 1); W.handle!(ch, 13, ctrl); drop!(ch)
                 cv = top(); @test cv isa W.ConfirmView
                 @test cv.title == "Check out lease in main?"
-                @test occursin("gh pr checkout 43", split(cv.note, '\n')[end - 1])
-                @test split(cv.note, '\n')[end] == "fetches move origin/lease, which breaks --force-with-lease \u00b7 git config --global push.useForceIfIncludes true fixes it"
+                @test occursin("gh pr checkout 43", split(cv.note, '\n')[end - 3])
+                @test split(cv.note, '\n')[end - 2] == ""
+                @test split(cv.note, '\n')[end - 1:end] == ["fetches move origin/lease, which breaks --force-with-lease;",
+                                                            "git config --global push.useForceIfIncludes true fixes it"]
                 for (w, h) in ((80, 24), (165, 50))
                     ls = split(frame(cv, w, h), "\n")
                     @test length(ls) == h && all(width(l) == w for l in ls)
@@ -1166,7 +1173,7 @@ end
                 # With the setting on, nothing is said, and the question ends
                 # on what `y` runs.
                 W.git(main, "config", "push.useForceIfIncludes", "true")
-                @test W.lease_note(main, pr.repo, "lease") == ""
+                @test isempty(W.lease_note(main, pr.repo, "lease"))
                 @test W.enter_session(leasepr, ctrl, :shell, sleep120, say; items = known) == ""
                 ch = top(); W.select!(ch, 1); W.handle!(ch, 13, ctrl); drop!(ch)
                 cv = top(); @test cv isa W.ConfirmView
@@ -1183,7 +1190,7 @@ end
                 W.select!(ch, 1); W.handle!(ch, 13, ctrl); drop!(ch)
                 cv = top(); @test cv isa W.ConfirmView
                 @test cv.title == "Check out mine in main?"
-                @test split(cv.note, '\n')[end] == "y runs git checkout mine there"
+                @test split(cv.note, '\n')[end] == W.noterow("y runs", "git checkout mine")
                 said[] = nothing
                 @test W.handle!(cv, Int('y'), ctrl) === :pop; drop!(cv)
                 @test top() isa W.PaneView
@@ -1690,7 +1697,7 @@ end
             @test W.checkout_offer(B, at(alice), "master", ctrl, :shell, (_, _) -> "sleep 120", say;
                                    picked = true, items = prs) == ""
             cv = last(ctrl.stack); @test cv isa W.ConfirmView
-            @test split(cv.note, '\n')[1] == "alice is on alice/master \u00b7 wt#60's"
+            @test split(cv.note, '\n')[1] == W.noterow("now on", "alice/master \u00b7 wt#60's")
             W.pop_view!(ctrl, cv)
         end
         # A fork's `master` is not the project's: the name is here, on the

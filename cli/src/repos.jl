@@ -525,7 +525,8 @@ end
 """What `git status` says about `path`, short, for a question about switching
 it or moving its branch: the head commit, how the branch stands to its
 upstream, and the changed files - up to `limit` of them and a count of the
-rest, or `clean`. Untracked files are left out for `changes`'s reason - a
+rest, or `none`. Each row is a [`noterow`](@ref): `head`, `upstream`,
+`changes`, for the label column of the question it is in. Untracked files are left out for `changes`'s reason - a
 build tree is full of them - and a status that cannot be read is one row
 saying why.
 
@@ -545,7 +546,7 @@ function status_preview(path::AbstractString; limit::Int = 8)
             "--untracked-files=no")
     catch e
         e isa GitError || rethrow()
-        return [string("git status: ", oneline(e.msg))]
+        return [noterow("status", string("git status failed: ", oneline(e.msg)))]
     end
     ls = String[String(l) for l in split(out, '\n'; keepempty = false)]
     head = try
@@ -553,14 +554,17 @@ function status_preview(path::AbstractString; limit::Int = 8)
     catch
         ""
     end
-    rows = isempty(head) ? String[] : [string("head  ", oneline(head))]
+    rows = isempty(head) ? String[] : [noterow("head", oneline(head))]
     if !isempty(ls) && startswith(ls[1], "## ")
         standing = branch_standing(path, popfirst!(ls)[4:end])
-        isempty(standing) || push!(rows, standing)
+        isempty(standing) || push!(rows, noterow("upstream", standing))
     end
-    isempty(ls) && return push!(rows, "clean")
-    length(ls) <= limit && return vcat(rows, ls)
-    vcat(rows, ls[1:limit], [string("\u2026 and ", length(ls) - limit, " more")])
+    # "none" and not "clean", which was a word with nothing in front of it
+    # to say what was clean; and each file under the label, the way `git
+    # status --short` lines them up.
+    isempty(ls) && return push!(rows, noterow("changes", "none"))
+    more = length(ls) > limit ? [string("\u2026 and ", length(ls) - limit, " more")] : String[]
+    vcat(rows, [noterow(i == 1 ? "changes" : "", l) for (i, l) in enumerate(vcat(first(ls, limit), more))])
 end
 
 """The branch row of `git status --branch`, `<b>...<u> [ahead n, behind m]`,
@@ -939,7 +943,9 @@ function branch_lag(path, branch::AbstractString, tip::AbstractString)
         (ahead = parse(Int, something(m[1])), behind = parse(Int, something(m[2])))
 end
 
-"""One line when `push.useForceIfIncludes` is off in this checkout - or `""`.
+"""Two lines when `push.useForceIfIncludes` is off in this checkout - what it
+breaks, and the command that mends it - or none. A paragraph of their own in
+the questions that carry them, set apart from the facts about the copy.
 
 `--force-with-lease` on its own checks the remote against
 `refs/remotes/<r>/<b>`, and any fetch moves that ref: gh's, when it checks a
@@ -964,10 +970,10 @@ function lease_note(path, repo::AbstractString, branch::AbstractString)
     catch
         ""
     end
-    v == "true" && return ""
+    v == "true" && return String[]
     r = remote_for(path, repo)
-    string("fetches move ", r, "/", branch, ", which breaks --force-with-lease \u00b7 " *
-           "git config --global push.useForceIfIncludes true fixes it")
+    [string("fetches move ", r, "/", branch, ", which breaks --force-with-lease;"),
+     "git config --global push.useForceIfIncludes true fixes it"]
 end
 
 "How many commits `b` has that `a` does not, and 0 when git will not say."

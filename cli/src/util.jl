@@ -582,6 +582,19 @@ was no longer under it.
 """
 oneline(s::AbstractString) = replace(strip(s), r"\s*\n\s*" => " \u00b7 ")
 
+"""One fact in a question's box: `label`, then its value in a column of its own.
+
+The questions before a checkout, a fast-forward and a merge are a handful of
+facts each, and as bare lines they read as one paragraph: which line was the
+branch, which the head, was not said by anything but the words. A label column
+says it, and a value too long for the box wraps under the value rather than
+under the label (`TermInput.rowwraplines`'s `hang`, which finds the column by
+the two spaces this leaves). An empty `label` is a second row of the same fact.
+"""
+noterow(label::AbstractString, value) =
+    string(rpad(label, NOTE_LABEL - 2), "  ", value)
+const NOTE_LABEL = 10
+
 """A commit message with its prose filled to `width` columns, and nothing
 else moved.
 

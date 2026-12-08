@@ -635,7 +635,9 @@ end
     # never means reading a refusal.
     @test occursin("squash and merge", ev.note)
     @test occursin("3 commits into master", ev.note)
-    @test occursin("clean", ev.note)
+    # Whether GitHub will take it is a sentence, on a row of its own: "clean"
+    # said nothing about what was clean.
+    @test occursin("\nready to merge — no conflicts", ev.note)
     @test occursin("^x: create a merge commit", ev.note)
     @test occursin("^x cycles", unstyled(frame(ev, 90, 20)))
     @test occursin("⌥q rewraps", ev.hint)
@@ -687,6 +689,9 @@ end
     @test any(n -> occursin("create a merge commit", n) &&
                    occursin("3 commits into master", n), split(cv.note, '\n'))
     @test any(n -> occursin("Merge pull request #7", n), split(cv.note, '\n'))
+    @test any(n -> occursin("ready to merge", n), split(cv.note, '\n'))
+    # The headline whole, under its label - wrapped by the box, never cut.
+    @test W.noterow("headline", "Merge pull request #7 from o/b") in split(cv.note, '\n')
     @test occursin("esc goes back to the message", cv.hint)
     # And `esc` goes back to it with the words still in it. A question that cost
     # you what you had written would be the worse mistake of the two.
@@ -772,9 +777,10 @@ end
     sctrl = W.Controller(W.HeldTerminal(IOBuffer(), out)); W.push_view!(sctrl, st)
     W.handle!(st, Int('M'), sctrl)
     sev = composer(last(sctrl.stack))
-    @test sev isa W.EditorView && startswith(sev.note, "via stack: ^s copies")
+    @test sev isa W.EditorView && occursin("\nin a stack", sev.note) &&
+          occursin("^s copies this to paste there", sev.note)
     W.handle!(sev, W.C_X, sctrl)                     # and keeps saying so
-    @test startswith(sev.note, "via stack")
+    @test occursin("\nin a stack", sev.note)
     @test W.handle!(sev, W.C_S, sctrl) === :pop
     @test occursin("via its stack on GitHub", st.status)
     pop!(sctrl.stack)
@@ -877,25 +883,27 @@ end
     au = W.Events.merge_authors(url, ms)
     # A squash is the opener's, by GitHub's last choice for them and not by the
     # email their own commits carry; the name is their profile's.
-    @test W.merge_author_line(au, "SQUASH") == "author: Open Er <primary@x>"
+    @test W.merge_author_line(au, "SQUASH") == W.noterow("author", "Open Er <primary@x>")
     # A merge commit is whoever merges it. Nothing to go on is a name with no
     # email - the login, without a profile name - and not an invented one.
-    @test W.merge_author_line(au, "MERGE") == "author: me"
+    @test W.merge_author_line(au, "MERGE") == W.noterow("author", "me")
     # A rebase keeps every commit's own, each once.
-    @test W.merge_author_line(au, "REBASE") == "authors, as committed: op <op@laptop>, Co <co@x>"
+    @test W.merge_author_line(au, "REBASE") == W.noterow("authors", "op <op@laptop>, Co <co@x>, as committed")
     # Their own pushes and no commit by GitHub: an email of theirs, said as a guess.
     cached([node("op", "op@laptop", "op@laptop")], [node("Me", "me@desk", "me@desk")])
     au = W.Events.merge_authors(url, ms)
-    @test W.merge_author_line(au, "SQUASH") == "author: Open Er, probably <op@laptop>"
-    @test W.merge_author_line(au, "MERGE") == "author: me, probably <me@desk>"
-    # It is the composer's second note line, rewritten with the operation.
+    @test W.merge_author_line(au, "SQUASH") == W.noterow("author", "Open Er, probably <op@laptop>")
+    @test W.merge_author_line(au, "MERGE") == W.noterow("author", "me, probably <me@desk>")
+    # It is the composer's last note line, rewritten with the operation.
     note = W.merge_head(ms, "SQUASH", String[], au)
-    @test occursin("squash and merge", note) && occursin("\nauthor: Open Er", note)
-    @test occursin("\nauthor: me, probably", W.merge_head(ms, "MERGE", String[], au))
+    @test occursin("squash and merge", note) &&
+          endswith(String(note), string("\n", W.noterow("author", "Open Er, probably <op@laptop>")))
+    @test endswith(String(W.merge_head(ms, "MERGE", String[], au)),
+                   string("\n", W.noterow("author", "me, probably <me@desk>")))
     # A merge state without the people in it - a cache entry from before they
     # were asked for - asks nothing, and says nothing.
     @test isempty(W.Events.merge_authors(url, W.Events.merge_info(id = "PR_9")))
-    @test !occursin('\n', W.merge_head(ms, "SQUASH"))
+    @test !occursin("author", W.merge_head(ms, "SQUASH"))
 end
 
 @testset "a commit message is one thing to write and two to send" begin
@@ -927,4 +935,13 @@ end
     @test occursin("conflicts", W.merge_note(ms(status = "UNKNOWN",
                                                 mergeable = "CONFLICTING")))
     @test W.merge_note(ms(status = "UNKNOWN", mergeable = "UNKNOWN")) == "computing"
+    # The composer and the question say the same answer as a sentence: under
+    # a title that says "Merge", a word alone left out what it was about.
+    @test startswith(W.merge_reason(ms()), "ready to merge — no conflicts")
+    @test startswith(W.merge_reason(ms(status = "BEHIND")), "behind main — ")
+    @test startswith(W.merge_reason(ms(status = "DIRTY")), "conflicts with main — ")
+    @test occursin("not required are failing", W.merge_reason(ms(status = "UNSTABLE")))
+    @test W.merge_reason(ms(status = "UNKNOWN")) == "mergeable — no conflicts"
+    @test startswith(W.merge_reason(ms(stack = true)), "in a stack")
+    @test occursin("still working out", W.merge_reason(ms(status = "UNKNOWN", mergeable = "UNKNOWN")))
 end

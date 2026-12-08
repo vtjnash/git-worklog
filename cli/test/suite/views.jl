@@ -886,14 +886,21 @@ end
     lines = unstyled(join(W.meta_lines(st, tasked, 60), "\n"))
     @test occursin("agent  \u2733 Fix the thing", lines) && !occursin("'s", lines)
     st.sessions = W.Session[]; st.itemcopy = ""
-    # And the line the questions carry for it, kind-aware.
+    # And the rows the questions carry for it, kind-aware.
     @test W.taken_note(tasked, "/tmp/x", :agent, [theirs]) ==
-          "someone/else#1's agent is running here \u00b7 going in takes the agent over"
+          [W.noterow("running", "someone/else#1's agent"),
+           W.noterow("", "going in takes the agent over")]
     @test W.taken_note(tasked, "/tmp/x", :shell, [theirs]) ==
-          "someone/else#1's agent is running here"
+          [W.noterow("running", "someone/else#1's agent")]
     @test W.taken_note(tasked, "/tmp/x", :shell, [theirs, row(:shell, "a/b#2")]) ==
-          "a/b#2's shell and someone/else#1's agent are running here \u00b7 going in takes the shell over"
-    @test W.taken_note(tasked, "/tmp/x", :shell, [row(:shell, tasked.ref)]) == ""
+          [W.noterow("running", "a/b#2's shell, someone/else#1's agent"),
+           W.noterow("", "going in takes the shell over")]
+    # The item whose branch the copy is on is named on the row above, so its
+    # sessions go by their kind alone, both of them on one row.
+    @test W.taken_note(tasked, "/tmp/x", :shell,
+                       [theirs, row(:shell, "someone/else#1")]; owner = "someone/else#1") ==
+          [W.noterow("running", "shell and agent"), W.noterow("", "going in takes the shell over")]
+    @test W.taken_note(tasked, "/tmp/x", :shell, [row(:shell, tasked.ref)]) == String[]
 end
 
 @testset "an agent's bell is a seen bit" begin
