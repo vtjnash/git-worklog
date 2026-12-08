@@ -707,7 +707,11 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
     # Clamp to the terminal rather than trusting the arithmetic: on a very short
     # terminal the pane minimums add up to more than there is room for, and a
     # frame taller than the screen scrolls the title bar off the top.
-    all_ = vcat(Styled[rowpad(bar, room) * tail], body,
+    # The first-run banner, a row of its own over the keys while nothing is
+    # polled (`start_note`), which `layout` has left room for.
+    start = start_note(st.polled)
+    banner = isempty(start) ? Styled[] : Styled[rowpad(faced(rowfit(start, w), THEME.accent), w)]
+    all_ = vcat(Styled[rowpad(bar, room) * tail], body, banner,
                 Styled[rowpad(foot1, w), rowpad(foot2, w)])
     qcol > 0 && length(all_) <= h && (st.caret = (length(all_), qcol))
     Styled[linkify(r, links) for r in first(rowvpad(all_, w, h), h)]

@@ -903,11 +903,9 @@ waiting on a reviewer - which `second_look` could not say either, since it
 refuses the pile. Two thresholds, both silent, both unrecorded, both hiding the
 same work.
 """
-function in_pile(@nospecialize(r))
-    lane = jstr(r, :lane, "")
-    pile = lane in ("notifications", "activity", "backlog") || retired_lane(lane)
-    pile && isempty(jstr(r, :reply, ""))
-end
+in_pile(@nospecialize(r)) = in_pile(jstr(r, :lane, ""), jstr(r, :reply, ""))
+in_pile(lane::AbstractString, reply::AbstractString) =
+    (lane in ("notifications", "activity", "backlog") || retired_lane(lane)) && isempty(reply)
 
 """The lanes that were deleted on 2026-09-13 - the firehose and the six
 mention and comment searches. A row in `fetched.json` still carrying one is
@@ -1413,11 +1411,28 @@ the kinds of change that matter most, and while it is open and in front of
 you - not over, not the pile - it is asked by url every run, the way every
 carried row was before the clocks. The set is the open carried rows, a
 handful, and forty of them are one request."""
-function covered(url::AbstractString, cfge)
-    repo = join(split(String(url), '/')[4:5], '/')
-    explicit, owners, _ = Events.event_sources(jstrs(cfge, :repos))
-    repo in explicit || first(split(repo, '/')) in owners
+covered(url::AbstractString, cfge) = covered(url, polled_sources(cfge)...)
+function covered(url::AbstractString, explicit, owners)
+    parts = split(String(url), '/')
+    length(parts) >= 5 || return false
+    parts[4] in owners || string(parts[4], '/', parts[5]) in explicit
 end
+
+"The repositories `[events] repos` polls: the ones named, and the owners globbed."
+polled_sources(cfge) = Events.event_sources(jstrs(cfge, :repos))[1:2]
+
+"""Is this row followed **foreign** - below `loose`, by what its clock can
+hear rather than by what you said? A row in the pile (`in_pile`) in a
+repository no poll covers has `/notifications` for its only clock, and
+GitHub notifies for participation: a comment, a review, a request, an
+assignment, a close. A push, a draft marked ready and a CI run notify
+nobody, so whatever `track` says, those never reach it until something that
+does notify brings the row back to be asked. Not written anywhere, since it
+is a fact about the configuration and not judgement: naming the repository
+in `[events] repos` ends it. A lane row and an open carried row are asked
+whole regardless, and are not foreign."""
+foreign(url::AbstractString, lane::AbstractString, reply::AbstractString, explicit, owners) =
+    startswith(url, "https://") && in_pile(lane, reply) && !covered(url, explicit, owners)
 
 """
     lane_query(name, q, login) -> q, as the walk will run it

@@ -31,7 +31,9 @@ cli/bin/wl
 
 Needs `gh`, logged in. The first launch writes `data/config.toml`, once and
 never again; `[events] repos` there names the repositories you poll (see
-*Configuration*).
+*Configuration*). Until it names one, a banner over the keys says so:
+`wl watching` prints the repositories you watch on GitHub as lines to paste
+there.
 
 Optional, for `o` to open a diff at a line in VS Code rather than the file
 alone, the extension in `vscode/`, built and installed once:
@@ -392,8 +394,17 @@ makes it unread and the one thing that wakes a snooze early. Two levels:
 | `normal` | your own unfinished work | nothing |
 | `loose` | everything else, and anything finished | a stranger's CI |
 
-Both see a push, a comment, a review, a request, an assignment, a close or a
-merge - by somebody other than you. Not movement at any level, and never to
+Both see a push, a comment, a review, a request, a draft marked ready for
+review, an assignment, a close or a merge - by somebody other than you.
+
+Below both, and not a setting: **foreign**. A row only `/notifications`
+reaches - one that came in as a notification, or from the poll or the
+backlog, in a repository `[events] repos` no longer names - hears only what
+GitHub notifies about: a comment, a review, a request, an assignment, a
+close. A push or a draft marked ready reaches it only with the next of
+those. The pane says `track loose · foreign, not polled`, and naming the
+repository ends it. Your own work and what you were asked to
+review are fetched whole every refresh, and are never foreign. Not movement at any level, and never to
 be: your own actions, a bot's comment, a label, a milestone, a title edit, a
 thread being resolved, a review request being withdrawn. A bot is a GitHub
 App (`name[bot]`), or an account named in `bots` in the configuration.

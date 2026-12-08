@@ -690,6 +690,18 @@ standing_note(at::DateTime = utcnow(), failing = Events.Failing[]) = (e = errnot
                    (f = failnote(failing, at); !isempty(f) ? f :
                     !isempty(THEME_NOTES) ? string("theme: ", first(THEME_NOTES)) : muxnote()))
 
+"""The first-run banner, for a dashboard that polls nothing: how to start.
+
+With `[events] repos` empty the dashboard is the three lanes and the
+notifications, and every row outside them is followed foreign - nothing
+hears a push or a draft marked ready on it. Not a standing note, which
+would hold the status row for good from a setup that is allowed to stay
+this way: a row of its own over the keys (`layout` makes the room), gone with
+the first repository named. `wl watching` is the start, since it prints the
+repositories watched on github.com as lines to paste."""
+start_note(polled) = polled !== nothing && isempty(polled[1]) && isempty(polled[2]) ?
+    "nothing is polled: `wl watching` prints lines for [events] repos in data/config.toml" : ""
+
 """The tmux server this is talking to, when it is older than the tmux `wl`
 runs (`MUX_OLDER`): the panes are the server's, and it may be missing features
 they count on. Which ones is not said - the list would only be right until the

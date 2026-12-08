@@ -919,6 +919,10 @@ function reload_data!(st::BState)
             logerror!(e, catch_backtrace(), "failing")
             st.failing
         end
+        # And what is polled, which a refresh reads afresh off the file: a
+        # repository named since launch stops its rows being foreign, and the
+        # first one named takes the first-run note out of the footer.
+        st.polled = browser_polled(st.polled)
     end
     # Sorted afresh: what landed is a new list, and what moved in it is
     # what the order is for. Held: the row under the cursor stays, as the

@@ -216,6 +216,13 @@ Base.@kwdef mutable struct BState <: View
     repos::Vector{String} = String[]
     pinned::Vector{String} = String[]    # `[filters] pinned_repos`, as written:
                                          # a repo, or `owner/*`
+    polled::Union{Nothing,Tuple{Vector{String},Vector{String}}} = nothing
+                                         # `[events] repos`: the repos named and
+                                         # the owners globbed, which `foreign`
+                                         # and the first-run banner read; taken
+                                         # again when `fetched.json` lands, and
+                                         # `nothing` until read, which is
+                                         # neither
     labels::Vector{String} = String[]
     authors::Vector{String} = String[]   # the two predicates, then every login
                                          # that appears, alphabetically
@@ -393,7 +400,8 @@ function BState(all::Vector{Item}, title::AbstractString)
                   factsat = mtime(fetchedfile()),
                   refreshed = String(something(fetched("fetched_at"), "")),
                   failing = Events.failing(),
-                  pinned = pinned_filter_repos())
+                  pinned = pinned_filter_repos(),
+                  polled = browser_polled())
     rebuild_axes!(st)
     refilter!(st)
     st

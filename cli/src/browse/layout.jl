@@ -78,11 +78,12 @@ Its lines are wrapped to that narrower width always (`metaw`), so they are the
 same lines either way and how many there are does not depend on where they
 are drawn.
 """
-function layout(w::Int, h::Int, nmeta::Int = 0, hold::Int = nmeta)
+function layout(w::Int, h::Int, nmeta::Int = 0, hold::Int = nmeta; foot::Int = 2)
     side, lw, rw = panewidths(w)
     # Row 1 is the title bar and the last two the footer; panes fill the rest.
     # The key help outgrew one line, and letting it truncate hid half of it.
-    bodyh = max(6, h - 3)          # title bar, panes, then two rows of footer
+    # A third footer row is the first-run banner, while nothing is polled.
+    bodyh = max(6, h - 1 - foot)   # title bar, panes, then the footer
     if side
         # The detail keeps the full height; the left column is split between the
         # list and the metadata's slot, which takes what is held and leaves the
@@ -106,7 +107,8 @@ function layout(w::Int, h::Int, nmeta::Int = 0, hold::Int = nmeta)
      page = max(1, rh - 3), lpage = max(1, lh - 3 - (mh - slot)))
 end
 
-layout(st::BState, w::Int, h::Int) = layout(w, h, st.nmeta, st.metahold)
+layout(st::BState, w::Int, h::Int) =
+    layout(w, h, st.nmeta, st.metahold; foot = isempty(start_note(st.polled)) ? 2 : 3)
 
 """
     meta_hold!(st, n, w, h) -> Int

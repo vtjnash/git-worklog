@@ -640,7 +640,14 @@ function meta_lines(st::BState, it::Union{Nothing,Item}, w::Int,
               (isempty(words) ? "unread" : string("unread: ", join(words, ", "))) : "done")
     # By the command's own word. What the level means is the command's help;
     # said here it wrapped the row on every item, and `;` is the key for it.
-    isnotice(it) || kv("track", it.track)
+    # And below the level, when the clock cannot hear what it asks for: a row
+    # only `/notifications` reaches, which no push or draft marked ready
+    # moves (`foreign`). Said dim, as a fact beside the setting, and short
+    # enough not to wrap: the repository is on the pane already, and which
+    # one is not polled is the whole of the fix.
+    isnotice(it) || kv("track", foreign(it, st.polled) ?
+                                row(it.track) * faced(" \u00b7 foreign, not polled", THEME.dim) :
+                                it.track)
     # When it wakes, while it is asleep; once the snooze has gone, that
     # there was one, and whether it woke or was cleared by hand
     # (`last_snooze`, which outlives the snooze) - the one place the wake's

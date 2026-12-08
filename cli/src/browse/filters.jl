@@ -796,6 +796,19 @@ tri_mark(f::Filters, axis::Symbol, v::AbstractString) =
 whether or not they are applied, as written there - a name or `owner/*`."""
 pinned_filter_repos(cfg = config()) = jstrs(jdict(cfg, :filters), :pinned_repos)
 
+"""`[events] repos` for the browser, or `keep` when the configuration does not
+parse: a file mid-edit is not a reason to call every row foreign."""
+function browser_polled(keep = nothing)
+    try
+        polled_sources(jdict(config(), :events))
+    catch
+        keep
+    end
+end
+
+"Is this item followed foreign: see `foreign` in `refresh.jl`."
+foreign(it::Item, polled) = polled !== nothing && foreign(it.url, it.lane, it.reply, polled...)
+
 """The repo axis in the order the pane lists it: the pinned repos first, in the
 order they were written, then the rest alphabetically.
 

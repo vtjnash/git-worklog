@@ -328,18 +328,39 @@ keeping `local.toml` to what you did.
 
 `track` is which rows of this table the refresh compares, key by key, against
 the row it saw last time. `moved_at` is when it last saw a change at the
-item's level.
+item's level. `foreign` is not a level anyone sets: it is which of them a row
+can *hear*, below.
 
-| event | key | `normal` | `loose` | dated by | not counted when |
-|---|---|---|---|---|---|
-| somebody pushed | `their_head` | ✓ | ✓ | `head_at` | you are the committer |
-| somebody commented | `their_comment_at` | ✓ | ✓ | itself | you, or a bot, are the author |
-| somebody reviewed, or dismissed a review | `review_at` | ✓ | ✓ | itself | you did it |
-| somebody asked you to review | `review_requested_at` | ✓ | ✓ | itself | you did it |
-| somebody marked it ready for review | `ready_at` | ✓ | ✓ | itself | you did it |
-| somebody assigned you | `assigned_at` | ✓ | ✓ | itself | you did it |
-| somebody closed, merged or reopened it | `state_at` | ✓ | ✓ | itself | you did it |
-| your own CI went red | `ci_failed` | ✓ | – | the refresh that saw it | not yours, or it went green |
+| event | key | `normal` | `loose` | `foreign` | dated by | not counted when |
+|---|---|---|---|---|---|---|
+| somebody pushed | `their_head` | ✓ | ✓ | – | `head_at` | you are the committer |
+| somebody commented | `their_comment_at` | ✓ | ✓ | ✓ | itself | you, or a bot, are the author |
+| somebody reviewed, or dismissed a review | `review_at` | ✓ | ✓ | ✓ | itself | you did it |
+| somebody asked you to review | `review_requested_at` | ✓ | ✓ | ✓ | itself | you did it |
+| somebody marked it ready for review | `ready_at` | ✓ | ✓ | – | itself | you did it |
+| somebody assigned you | `assigned_at` | ✓ | ✓ | ✓ | itself | you did it |
+| somebody closed, merged or reopened it | `state_at` | ✓ | ✓ | ✓ | itself | you did it |
+| your own CI went red | `ci_failed` | ✓ | – | – | the refresh that saw it | not yours, or it went green |
+
+**A level is what is compared; foreign is what is heard.** A key is only
+compared when the row is asked again, and a row is asked again when a clock
+says it moved (`stale_by`) or because nothing could (`covered`). The lanes
+are asked whole every refresh; the repo poll hears anything that moves
+`updated_at` in the repositories `[events] repos` names; an open carried row
+outside them is asked by url every run. What is left is a row in the pile
+(`in_pile`: a notification, the poll's, the backlog's, with no reply owed)
+in a repository nothing polls - `/notifications` is its only clock, and
+GitHub notifies for participation and not for a push, a draft marked ready
+or a CI run. Those keys are still compared, and still wake it, but only when
+a comment or a request brings it back to be asked; until then a ready
+draft sits read. So `foreign` is derived, never written (`foreign`): it is
+a fact about the configuration, not judgement about the item, and naming
+the repository is the whole of the fix. The pane says it beside `track`
+with that fix, and while `[events] repos` names nothing a banner over the
+footer's keys (`start_note`) says how to start - every row outside the
+lanes is foreign then. Asking the pile in unpolled repositories by url
+every run would close it instead, and is the clock-free design the poll
+replaced (2026-09-13).
 
 The rules behind the table, each of which cost a bug:
 
@@ -851,6 +872,14 @@ last line of the child that ran the refresh then.
   `u`. The browser grows no `warning()` channel of its own, since the fact
   was already written down and only wanted its reason kept beside the stamp
   and a reader.
+
+- **The first-run banner** says how to start while `[events] repos` names
+  nothing (`start_note`): a row of its own over the footer's keys, for
+  which `layout` takes a row from the panes, and gone with the first
+  repository named, which a refresh landing reads. Not a standing note,
+  which would hold the status row for good from a setup that is allowed to
+  stay that way, and not the status row, whose empty state is the second
+  row of keys.
 
 The browser writes nothing to stderr. The one exception is `run!` refusing to
 start without a terminal, which is before there is a frame.

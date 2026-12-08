@@ -2805,3 +2805,44 @@ end
         @test occursin("already running", String(take!(out)))
     end
 end
+
+@testset "a row only the notifications reach is foreign, and nothing polled says how to start" begin
+    # Below `loose`, and not a setting: a row in the pile, in a repository
+    # nothing polls, hears only what GitHub notifies about. A lane row and a
+    # pile row with a reply owed are asked whole regardless; a polled
+    # repository's row has the poll.
+    polled = (["o/r"], ["z"])
+    U(repo) = "https://github.com/$repo/pull/1"
+    @test W.foreign(U("x/y"), "notifications", "", polled...)
+    @test W.foreign(U("x/y"), "backlog", "", polled...)
+    @test !W.foreign(U("x/y"), "review", "", polled...)
+    @test !W.foreign(U("x/y"), "notifications", "mentioned", polled...)
+    @test !W.foreign(U("o/r"), "notifications", "", polled...)
+    @test !W.foreign(U("z/anything"), "activity", "", polled...)
+    @test !W.foreign("local:o/r#topic", "notifications", "", polled...)
+    # The configuration's spelling of the same, which the refresh asks.
+    @test W.polled_sources(Dict{String,Any}("repos" => ["o/r", "z/*"])) == polled
+    # An item, as the pane asks: never before the configuration was read.
+    it = W.Item(; url = U("x/y"), ref = "y#1", repo = "x/y", number = 1, title = "t",
+                lane = "notifications")
+    @test W.foreign(it, polled) && !W.foreign(it, nothing)
+    st = mkstate()
+    st.polled = polled
+    says(it) = unstyled(join([l for l in W.meta_lines(st, it, 80) if startswith(l, "track")], " "))
+    @test occursin("foreign, not polled", says(it))
+    @test !occursin("foreign", says(W.with(it; lane = "review")))
+
+    # Nothing polled: a row of its own over the keys, taken from the panes,
+    # and gone with the first repository named. Unread, `nothing`, is
+    # neither.
+    @test W.start_note(polled) == "" && W.start_note(nothing) == ""
+    @test occursin("wl watching", W.start_note((String[], String[])))
+    rh = W.layout(st, 150, 40).rh
+    st.polled = (String[], String[])
+    rows3 = split(unstyled(ansi(W.render_frame(st, 150, 40))), "\n")
+    @test length(rows3) == 40 && occursin("wl watching", rows3[end - 2])
+    @test W.layout(st, 150, 40).rh == rh - 1
+    st.polled = polled
+    rows2 = split(unstyled(ansi(W.render_frame(st, 150, 40))), "\n")
+    @test length(rows2) == 40 && !any(occursin("wl watching", r) for r in rows2)
+end
