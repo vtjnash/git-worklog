@@ -867,7 +867,8 @@ end
     # itself wrote for them on the branch - and anything else is a guess.
     url = "https://github.com/o/r/pull/9"
     ms = W.Events.merge_info(id = "PR_9", methods = ["SQUASH", "MERGE", "REBASE"],
-                             author = ("opener", "U_a", "Open Er"), viewer = ("me", "U_v", ""))
+                             author = ("opener", "U_a", "Open Er", ""),
+                             viewer = ("me", "U_v", "", ""))
     node(name, email, by) = Dict("author" => Dict("name" => name, "email" => email),
                                  "committer" => Dict("email" => by))
     commit(name, email, login) = Dict("commit" => Dict("author" => Dict(
@@ -894,6 +895,24 @@ end
     au = W.Events.merge_authors(url, ms)
     @test W.merge_author_line(au, "SQUASH") == W.noterow("author", "Open Er, probably <op@laptop>")
     @test W.merge_author_line(au, "MERGE") == W.noterow("author", "me, probably <me@desk>")
+    # A noreply address on their commits is their git's setting and says
+    # nothing about GitHub's choice, so a public profile email comes before it -
+    # and an email their commits carry comes before that, the public one not
+    # being the primary either (libuv#5492; julia#65524).
+    msp = W.Events.merge_info(id = "PR_9", methods = ["SQUASH"], viewer = ms.viewer,
+                              author = ("opener", "U_a", "Open Er", "pub@x"))
+    cached([node("op", "1+op@users.noreply.github.com", "x")], [])
+    @test W.merge_author_line(W.Events.merge_authors(url, msp), "SQUASH") ==
+          W.noterow("author", "Open Er, probably <op@laptop>")
+    W.cache_put(string("mergeauthors:", url), Dict("resource" => Dict(
+        "commits" => Dict("nodes" => [commit("op", "1+op@users.noreply.github.com", "opener")]),
+        "baseRef" => Dict("target" => Dict("a" => Dict("nodes" => []))))))
+    @test W.merge_author_line(W.Events.merge_authors(url, msp), "SQUASH") ==
+          W.noterow("author", "Open Er, probably <pub@x>")
+    @test W.merge_author_line(W.Events.merge_authors(url, ms), "SQUASH") ==
+          W.noterow("author", "Open Er, probably <1+op@users.noreply.github.com>")
+    cached([node("op", "op@laptop", "op@laptop")], [node("Me", "me@desk", "me@desk")])
+    au = W.Events.merge_authors(url, ms)
     # It is the composer's last note line, rewritten with the operation.
     note = W.merge_head(ms, "SQUASH", String[], au)
     @test occursin("squash and merge", note) &&

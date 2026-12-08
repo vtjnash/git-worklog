@@ -1174,7 +1174,14 @@ Do not simplify any of these away.
   #65493) - or its noreply address when it is private. Nobody's primary is
   readable but your own. The last commit GitHub committed for them on the
   base branch (`noreply@github.com`) carries the one it chose, so
-  `merge_authors` reads that, and calls anything else a guess.
+  `merge_authors` reads that, and calls anything else a guess. Of the
+  guesses a `users.noreply` address off their commits is the worst: it is
+  their git's setting, not GitHub's choice (libuv#5492, a first
+  contribution: noreply commits, squashed as the public email). So a real
+  email off their commits, then the public one, then the noreply. The page's
+  own answer, `defaultCommitAuthorEmail`, comes from
+  `pull/N/page_data/merge_box`, which answers a browser session and 404s a
+  token.
 - **`BLOCKED` says nothing of why, and classic protection cannot be read.**
   `branchProtectionRule` and `/branches/b/protection` are refused to `gh`'s
   token even for an admin; a ruleset (`Ref.rules`) and a check's
