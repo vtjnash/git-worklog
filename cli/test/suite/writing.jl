@@ -638,6 +638,7 @@ end
     @test occursin("clean", ev.note)
     @test occursin("^x: create a merge commit", ev.note)
     @test occursin("^x cycles", unstyled(frame(ev, 90, 20)))
+    @test occursin("⌥q rewraps", ev.hint)
     # The operation is the one bold word on the line, and the only one: `^x:`
     # names where the next press goes, not where this one is.
     @test faces(ev.note) == ["squash and merge" => W.THEME.bold]
@@ -801,6 +802,57 @@ end
         @test length(ctrl.stack) == 1 && occursin("not a pull request", st.status)
     end
     empty!(ctrl.stack)
+end
+
+@testset "⌥q rewraps a commit message and leaves what is laid out alone" begin
+    long = "x"^60
+    # Prose is filled to 72, greedily, and the headline is not touched however
+    # long it is: filled, half of it would be the body.
+    head = "a headline that is much longer than seventy-two columns, and stays so"^2
+    @test W.rewrap_message(string(head, "\n\nshort\nlines\njoined")) ==
+          string(head, "\n\nshort lines joined")
+    @test W.rewrap_message("h\n\n" * join(fill("word", 20), ' ')) ==
+          "h\n\n" * join(fill("word", 14), ' ') * "\n" * join(fill("word", 6), ' ')
+    # A word too long for the line is a line of its own, not broken.
+    url = "https://example.com/" * "a"^80
+    @test W.rewrap_message("h\n\nsee $url here") == "h\n\nsee\n$url\nhere"
+    # A list item hangs under its own text; an unindented line after one is
+    # more of it, as Markdown reads it; a new marker is a new item.
+    @test W.rewrap_message("h\n\n* $long more words\n* b\n  c\nd\n12. e") ==
+          "h\n\n* $long more\n  words\n* b c d\n12. e"
+    # A quote is filled inside its marker.
+    @test W.rewrap_message("h\n\n> $long more words\n> and") ==
+          "h\n\n> $long more\n> words and"
+    # Laid out by hand, each line as it was: indented, fenced, a rule, a
+    # table, a `#` line - and the trailers, however long.
+    laid = join(["h", "", "prose", "    code   as  is", "", "```", "$long $long", "```",
+                 "| a | b |", "# not stripped by the API", "", "---------", "",
+                 "Co-authored-by: $long <a@b.c>", "Signed-off-by: x <y@z>"], '\n')
+    @test W.rewrap_message(laid) == laid
+    # A last paragraph that only starts like a trailer is prose.
+    @test W.rewrap_message("h\n\nNote: this\nis prose") == "h\n\nNote: this is prose"
+    # Filling twice is filling once.
+    m = "h\n\n* $long a b c d e f\n\n> $long a b c\n\n$long $long $long"
+    @test W.rewrap_message(W.rewrap_message(m)) == W.rewrap_message(m)
+
+    # The key is the merge composer's, through `reflow`, and leaves the cursor
+    # by the character it was at.
+    ctrl = W.Controller()
+    ev = W.EditorView("Merge r#1", "", identity; reflow = true,
+                      initial = "h\n\nshort\nlines joined")
+    @test occursin("⌥q rewraps", ev.hint)
+    ev.buf.row = 4; ev.buf.col = 1                       # before `lines`
+    @test W.handle!(ev, W.K_ALT | Int('q'), ctrl) === :ok
+    @test W.text(ev) == "h\n\nshort lines joined"
+    @test (ev.buf.row, ev.buf.col) == (3, 7)
+    @test ev.status == "rewrapped at 72"
+    W.handle!(ev, W.K_ALT | Int('q'), ctrl)
+    @test ev.status == "already wrapped at 72"
+    # A comment is Markdown GitHub breaks at every newline: no key there.
+    cv = W.EditorView("Comment on r#1", "", identity; initial = "short\nlines")
+    @test !occursin("⌥q", cv.hint)
+    W.handle!(cv, W.K_ALT | Int('q'), ctrl)
+    @test W.text(cv) == "short\nlines"
 end
 
 @testset "a commit message is one thing to write and two to send" begin

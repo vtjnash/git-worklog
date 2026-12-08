@@ -694,7 +694,7 @@ function merge_compose(st::BState, ctrl::Controller, it::Item, ms,
                     allow_empty = cur[] == "REBASE",
                     # The text is a commit message, and the name is how an
                     # editor is told so: vim picks `gitcommit` by basename.
-                    filename = "MERGE_MSG",
+                    filename = "MERGE_MSG", reflow = true,
                     cycle = length(ms.methods) == 1 ? nothing :
                             (v, dir) -> merge_cycle!(v, ctrl, ms, cur, dir, it.labels))
     push_beside!(ctrl, st, ev)

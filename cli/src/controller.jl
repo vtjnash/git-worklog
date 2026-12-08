@@ -1196,8 +1196,8 @@ end
 
 """A small multi-line text area, as a view.
 
-The buffer, the keys, the wrapping and the box are `TermInput.TextArea`. Three
-things are left here because they are this program's rather than a composer's:
+The buffer, the keys, the wrapping and the box are `TermInput.TextArea`. What is
+left here is left because it is this program's rather than a composer's:
 
   * **Escape asks first.** Words that were typed are the one thing in this
     program that exists nowhere else - a note is on disk as it is written, a
@@ -1231,6 +1231,13 @@ things are left here because they are this program's rather than a composer's:
     writes a git commit message, and `MERGE_MSG` is the basename vim and the
     rest read as one - a comment is text of no particular kind and keeps
     the default, a `message` with no suffix to claim one.
+  * **`⌥q` rewraps, where the text is a commit message.** Only the merge
+    composer's is: `rewrap_message` fills its prose to 72 columns and leaves
+    the headline, the trailers and anything laid out alone. A comment is
+    Markdown GitHub breaks at every newline, and filling one would put
+    ragged lines on the page, so everywhere else the key does nothing. `^w`
+    was the first thought and is readline's word-rubout, which a composer
+    already is.
 """
 mutable struct EditorView <: View
     ta::TextArea
@@ -1239,20 +1246,24 @@ mutable struct EditorView <: View
     suggest::String          # a block `^r` drops in, empty when there is none
     allow_empty::Bool        # an approval needs no words; a comment does
     cycle::Any               # (view, ±1) -> Nothing on `tab`, or `nothing`
+    reflow::Bool             # is it a commit message, for `⌥q` to rewrap?
     # Spelled out so that the default one - of `Any`s - is not generated,
     # because that is the signature the constructor below wants.
     EditorView(ta::TextArea, onsubmit, suggest::AbstractString, allow_empty::Bool,
-               cycle) = new(ta, onsubmit, String(suggest), allow_empty, cycle)
+               cycle, reflow::Bool) =
+        new(ta, onsubmit, String(suggest), allow_empty, cycle, reflow)
 end
 
 function EditorView(title, note, onsubmit; initial::AbstractString = "",
                     allow_empty::Bool = false, suggest::AbstractString = "",
-                    cycle = nothing, filename::AbstractString = "message")
+                    cycle = nothing, reflow::Bool = false,
+                    filename::AbstractString = "message")
     hint = string("^s submit · ", isempty(suggest) ? "" : "^r suggestion · ",
                   cycle === nothing ? "" : "^x cycles · ",
+                  reflow ? "⌥q rewraps · " : "",
                   "^c copies · ⌥e/^o \$EDITOR · ^w word · ^a/^e line · esc cancel")
     EditorView(TextArea(title, note; initial = initial, hint = hint, filename = filename),
-               onsubmit, String(suggest), allow_empty, cycle)
+               onsubmit, String(suggest), allow_empty, cycle, reflow)
 end
 
 text(v::EditorView) = TermInput.text(getfield(v, :ta))
@@ -1266,6 +1277,18 @@ Base.getproperty(v::EditorView, f::Symbol) =
     f in fieldnames(EditorView) ? getfield(v, f) : getproperty(getfield(v, :ta), f)
 Base.setproperty!(v::EditorView, f::Symbol, x) =
     f in fieldnames(EditorView) ? setfield!(v, f, x) : setproperty!(getfield(v, :ta), f, x)
+
+"""The cursor before the `n+1`th character of `b` that is not a space, or at
+the end where there are not that many: where it was, after a rewrap."""
+function seek_nonspace!(b, n::Int)
+    seen = 0
+    for (r, l) in enumerate(b.lines), (c, ch) in enumerate(l)
+        isspace(ch) && continue
+        seen == n && (b.row = r; b.col = c; return b)
+        seen += 1
+    end
+    b
+end
 
 render(v::EditorView, w::Int, h::Int) = TermInput.render(getfield(v, :ta), w, h)
 viewcursor(v::EditorView, w::Int, h::Int) = TermInput.caret(getfield(v, :ta), w, h)
@@ -1315,6 +1338,23 @@ function handle!(v::EditorView, k::Int, ctrl::Controller)
         # What a cycle *is* belongs to the caller; this only says which way
         # round it went, and one key can only say forwards.
         v.cycle(v, 1)
+    elseif k == K_ALT | Int('q') && v.reflow        # fill the prose to 72
+        b = ta.buf
+        old = TermInput.text(b)
+        new = rewrap_message(old)
+        if isblank(ta)
+            ta.status = "nothing to rewrap"
+        elseif new == old
+            ta.status = "already wrapped at 72"
+        else
+            # The cursor stays by the character it was at. Counted without the
+            # spaces, since spaces are the one thing filling moves.
+            at = count(!isspace, first(old, sum(length, b.lines[1:b.row - 1]; init = 0) +
+                                            (b.row - 1) + b.col - 1))
+            settext!(b, new)
+            seek_nonspace!(b, at)
+            ta.status = "rewrapped at 72"
+        end
     elseif k == C_C                                 # the whole text, as written
         if isblank(ta)
             ta.status = "nothing to copy"

@@ -243,6 +243,10 @@ or wider, with `tab` between them.
 - `M`'s composer cycles the merge operation with `^x` - the bold word on its
   note, with a `don't squash` label as a red warning beside it - and asks
   once before it sends.
+- `⌥q` in `M`'s composer rewraps the message at 72 columns: the prose and
+  list items are filled, and the headline, the trailers, and anything
+  indented or fenced are left as they are. Comments don't get it, because
+  GitHub breaks a comment at every newline.
 
 **A hosted pane** (`t`, `T`) takes every key except the prefix `^]`:
 

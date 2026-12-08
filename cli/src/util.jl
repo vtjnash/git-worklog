@@ -581,3 +581,126 @@ than the screen, scrolled it, and left every mouse click reporting a row that
 was no longer under it.
 """
 oneline(s::AbstractString) = replace(strip(s), r"\s*\n\s*" => " \u00b7 ")
+
+"""A commit message with its prose filled to `width` columns, and nothing
+else moved.
+
+`⌥q` in the merge composer, over the whole message at once: what vim's `gq`
+and emacs's `fill-paragraph` do to a paragraph, greedily, so it ends where
+either of them would. 72 because `git log` indents a body four columns and
+that is what fits in 80.
+
+Most of a message is not prose, and the rules are about what is left alone:
+
+  * **The headline**, everything up to the first blank line. Filled, half of
+    it would become the body - `merge_split` cuts at the same place.
+  * **The trailers**: the last paragraph, when every line of it is a
+    `Key: value` or the indented continuation of one. GitHub ends a squash
+    message with `Co-authored-by:` lines, so this is most messages.
+  * **Anything fenced**, anything indented that is not part of a list item,
+    a table row, a `#` line and a rule (`---------`, which GitHub puts above
+    those trailers) - each line as it was.
+
+A list item is filled on its own and its later lines hang under its text,
+which is also how a second fill finds them again: filling twice is filling
+once. A `> ` quote is filled inside its marker. A word longer than the
+width is a line of its own, never broken.
+"""
+function rewrap_message(s::AbstractString; width::Int = 72)
+    lines = split(String(s), '\n')
+    n = length(lines)
+    out = String[]
+    i = 1
+    while i <= n && isempty(strip(lines[i])); push!(out, lines[i]); i += 1; end
+    while i <= n && !isempty(strip(lines[i])); push!(out, lines[i]); i += 1; end
+    # The last paragraph, and whether it is the trailers.
+    j = n
+    while j >= i && isempty(strip(lines[j])); j -= 1; end
+    t = j
+    while t >= i && !isempty(strip(lines[t])); t -= 1; end
+    trailers = t < j && occursin(TRAILER, lines[t + 1]) &&
+               all(l -> occursin(TRAILER, l) || isspace(l[1]), lines[t + 1:j]) ? t + 1 : n + 1
+    # The paragraph being filled: the first line's prefix, every other line's,
+    # and its words. `kind` is what may join it - `:prose`, `:item`, `:quote`.
+    fp = rp = ""
+    words = String[]
+    kind = :none
+    fenced = false
+    for k in i:n
+        l = String(lines[k])
+        if k >= trailers || fenced || occursin(FENCE, l)
+            fill_words!(out, fp, rp, words, width); kind = :none
+            occursin(FENCE, l) && k < trailers && (fenced = !fenced)
+            push!(out, l)
+        elseif isempty(strip(l))
+            fill_words!(out, fp, rp, words, width); kind = :none
+            push!(out, "")
+        elseif startswith(l, '#') || startswith(l, '|') || occursin(RULE, l)
+            fill_words!(out, fp, rp, words, width); kind = :none
+            push!(out, l)
+        elseif (m = match(ITEM, l)) !== nothing
+            fill_words!(out, fp, rp, words, width); kind = :item
+            fp = string(m[1]); rp = " "^textwidth(fp)
+            append!(words, split(m[2]))
+        elseif (m = match(QUOTE, l)) !== nothing
+            q = string(rstrip(m[1]), ' ')
+            if isempty(strip(m[2]))
+                # A `>` alone is the blank line between two quoted paragraphs.
+                fill_words!(out, fp, rp, words, width); kind = :none
+                push!(out, rstrip(m[1]))
+            else
+                kind === :quote && fp == q || (fill_words!(out, fp, rp, words, width);
+                                               kind = :quote; fp = rp = q)
+                append!(words, split(m[2]))
+            end
+        elseif isspace(l[1])
+            if kind === :item
+                append!(words, split(l))
+            else
+                fill_words!(out, fp, rp, words, width); kind = :none
+                push!(out, l)
+            end
+        else
+            # An unindented line after an item is more of it, as Markdown
+            # reads one: the lazy continuation.
+            kind in (:prose, :item) ||
+                (fill_words!(out, fp, rp, words, width); kind = :prose; fp = rp = "")
+            append!(words, split(l))
+        end
+    end
+    fill_words!(out, fp, rp, words, width)
+    join(out, '\n')
+end
+
+const TRAILER = r"^[A-Za-z0-9][A-Za-z0-9-]*:\s"
+const FENCE = r"^\s*(```|~~~)"
+const RULE = r"^\s*([-=*_])\s*(\1\s*){2,}$"
+const ITEM = r"^(\s*(?:[-*+]|\d{1,3}[.)])\s+)(\S.*)$"
+const QUOTE = r"^((?:>\s?)+)(.*)$"
+
+"""`words` as lines of at most `width` columns, the first behind `fp` and the
+rest behind `rp`, onto `out` - and `words` emptied, for the next paragraph."""
+function fill_words!(out::Vector{String}, fp::String, rp::String,
+                     words::Vector{String}, width::Int)
+    isempty(words) && return out
+    io = IOBuffer()
+    print(io, fp)
+    w = textwidth(fp)
+    bare = true
+    for wd in words
+        ww = textwidth(wd)
+        if !bare && w + 1 + ww > width
+            push!(out, String(take!(io)))
+            print(io, rp, wd)
+            w = textwidth(rp) + ww
+        else
+            bare || (print(io, ' '); w += 1)
+            print(io, wd)
+            w += ww
+        end
+        bare = false
+    end
+    push!(out, String(take!(io)))
+    empty!(words)
+    out
+end
