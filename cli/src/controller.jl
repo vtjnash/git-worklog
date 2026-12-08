@@ -1022,21 +1022,69 @@ mutable struct ChooseView <: View
     c::Choice
     options::Vector{Tuple{Styled,Any}}    # (what is shown, what is returned)
     onpick::Any                           # (value) -> Nothing; not called on cancel
-    ChooseView(c::Choice, options, onpick) = new(c, options, onpick)
+    # A list of boxes - labels, assignees, reviewers - says whether each row is
+    # ticked, `nothing` on a row that is not a box. Space stages a flip and
+    # `↵` with any staged applies them all, through `onmarks`; see `stage!`.
+    marks::Vector{Union{Nothing,Bool}}
+    staged::BitVector
+    onmarks::Any                          # (values) -> Nothing
+    ChooseView(c::Choice, options, onpick, marks = Union{Nothing,Bool}[], onmarks = nothing) =
+        new(c, options, onpick, marks, falses(length(marks)), onmarks)
 end
 # The hint is the widget's keys and then this view's: `↵` and escape come back
 # from a `Choice`, and what they do here is pick and close.
 # A menu (`filter = false`) has no query to type into, so its hint says only
 # that the cursor moves.
-ChooseView(title, note, options, onpick; numbered::Bool = false, ranged::Bool = false,
-           filter::Bool = true, selected::Int = 1, anchor::Int = 0) =
-    ChooseView(Choice(title, note, Styled[o[1] for o in options]; numbered, ranged,
+#
+# `marks`, one per option, makes it a list of boxes: the view draws `[x] ` or
+# `[ ] ` before each ticked or unticked row and four spaces before a `nothing`,
+# and `onmarks` gets the values of every row space staged, in list order, when
+# `↵` applies them. Without `onmarks` each goes to `onpick` in turn.
+function ChooseView(title, note, options, onpick; numbered::Bool = false, ranged::Bool = false,
+                    filter::Bool = true, selected::Int = 1, anchor::Int = 0,
+                    marks::AbstractVector = Union{Nothing,Bool}[], onmarks = nothing)
+    boxed = !isempty(marks)
+    boxed && length(marks) != length(options) &&
+        throw(ArgumentError("one mark per option, or none"))
+    opts = Tuple{Styled,Any}[(boxed ? row(boxmark(m, false) * row(o[1])) : row(o[1]), o[2])
+                             for (o, m) in zip(options, boxed ? marks : options)]
+    ChooseView(Choice(title, note, Styled[o[1] for o in opts]; numbered, ranged,
                       filter, selected, anchor,
                       hint = string(numbered ? "0-9 picks · " : "",
                                     filter ? CHOICE_HINT : "↑/↓ move",
                                     ranged ? " · ⇧↑/⇧↓ a run" : "",
-                                    " · ↵ pick · esc cancel")),
-               Tuple{Styled,Any}[(row(o[1]), o[2]) for o in options], onpick)
+                                    boxed ? " · space marks · ↵ applies" : " · ↵ pick",
+                                    " · esc cancel")),
+               Tuple{Styled,Any}[(row(o[1]), o[2]) for o in opts], onpick,
+               Union{Nothing,Bool}[m for m in marks], onmarks)
+end
+
+"""The box before a row: `[x] ` ticked, `[ ] ` not, four spaces for a row that
+is no box. A staged flip shows what it will be, `[+] ` or `[-] `, so the list
+says what `↵` is about to do and the `[x]` it had is the one thing changed."""
+boxmark(m, staged::Bool) = m === nothing ? "    " :
+    staged ? (m ? "[-] " : "[+] ") : (m ? "[x] " : "[ ] ")
+
+"""Space on a list of boxes: flip whether the row under the cursor is staged,
+and redraw its box. Nothing is written until `↵`, and escape forgets them all -
+which is the point: a label set, or a set of reviewers, is decided a row at a
+time and sent once. The rest of the row is what it was, so the query still
+finds it.
+"""
+function stage!(v::ChooseView)
+    c = getfield(v, :c)
+    i = TermInput.selected(c)
+    (i == 0 || v.marks[i] === nothing) && return :ok
+    v.staged[i] = !v.staged[i]
+    label, val = v.options[i]
+    # The box is four ASCII bytes, so this is the rest of the row, faces and all.
+    v.options[i] = (row(boxmark(v.marks[i], v.staged[i]) * label[5:end]), val)
+    c.labels[i] = v.options[i][1]
+    # Down a row, as a box list in a mail client goes, so a run of them is
+    # space after space.
+    c.sel = clamp(c.sel + 1, 1, max(1, length(TermInput.matches(c))))
+    :ok
+end
 
 # The title, the note, the cursor and the rest are the widget's, read through
 # the view as `PromptView`'s are.
@@ -1068,8 +1116,16 @@ end
 
 function handle!(v::ChooseView, k::Int, ctrl::Controller)
     c = getfield(v, :c)
+    # Before the query has it: in a list of boxes a space is a mark, never a
+    # character - a label with a space in it is found by either word.
+    !isempty(v.marks) && k == Int(' ') && return stage!(v)
     TermInput.handle!(c, k) === :ok && return :ok
     k == 27 && return :pop
+    if any(v.staged) && k in (13, 10)
+        vals = Any[v.options[j][2] for j in eachindex(v.options) if v.staged[j]]
+        v.onmarks === nothing ? foreach(v.onpick, vals) : v.onmarks(vals)
+        return :pop
+    end
     i = TermInput.picked(c, k)
     i == 0 ? :ok : pick!(v, i)
 end

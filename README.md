@@ -143,7 +143,7 @@ in your name.
 | `s` | snooze | `3d`, `2w`, `6mo`, a date. Wakes then, **or when it moves, whichever is first**; the thread then has a rule where you last looked and one over what moved while it slept |
 | `x` | file away | file it away, and back. A filed item that moves is unread again, in the `filed away` box |
 | `v` | visual · open | `v` edits the note in `$VISUAL`/`$EDITOR`. `o` opens the checkout in VS Code; under `d` or `p`, the file's diff at the cursor's line; on a commit, that commit |
-| `;` | set | a picker over the item's fields: the tracking level (`normal` ↔ `loose`, this machine only), then on GitHub the milestone, an assignee, a reviewer, close or reopen (asking first), the title, and last, on an open pull request, draft ↔ ready - each state move its own row, so closing is `;`, a digit and the answer. Assignee and reviewer toggle, as `L` does |
+| `;` | set | a picker over the item's fields: the tracking level (`normal` ↔ `loose`, this machine only), then on GitHub the milestone, an assignee, a reviewer, close or reopen (asking first), the title, and last, on an open pull request, draft ↔ ready - each state move its own row, so closing is `;`, a digit and the answer. Assignee and reviewer toggle, as `L` does, space marking several |
 | `z` `Z` | undo · redo | undo the last local action and go back to its row · redo it, until another action is taken |
 | `u` `R` | update · reload | refresh everything without leaving · reload this item. What the refresh said is in `data/refresh.log`; the status row counts its warnings, and a source that did not answer stands in the footer until it does |
 | `f` | filter | the filter pane; `c` there clears it |
@@ -154,7 +154,7 @@ in your name.
 | `y` | yank | copy the selection - a drag, or `⇧j`/`⇧k`; `m` gives the mouse back to the terminal |
 | `t` `T` | terminal · agent | a shell · an agent, each a tmux session in the item's worktree. When nothing says which checkout, they ask; a checkout on another branch also asks whether to `gh pr checkout` there first - `y` checks out, as the pane's first command, with the shell or the agent after it, `n` goes in as it is, `w` picks another place. A session already there on another item is taken over, and the pane's title says whose it was. `T` with no agent running asks for a prompt, and `tab` there picks the agent (`[[agent.list]]`) |
 | `"` | worktrees | the worktree list. **`tab` cycles what it shows**: every worktree · the active ones, with a `t` or `T` running · the branches. Each is filed under its pull request or, failing that, the item its sessions were opened on; `h` goes to that item, `a` adopts the branch as an item of yours or gives it back, and `↵` on `+ new worktree` makes one - locked, as every worktree `wl` makes is, so it goes only by `git worktree remove -f -f`. `n` `N` go to the next repo and back to this one's first row, then the one before; `` ` `` `~` back and forward through where the list has been - each list `tab` left, each row a jump left or went to. It opens on the list and the row it was left on, so a pane opened from it and closed is one `"` from where you were |
-| `C` `A` `L` `M` | comment · review · label · merge | comment · send the draft review · toggle a label · merge |
+| `C` `A` `L` `M` | comment · review · label · merge | comment · send the draft review · toggle a label - or several: space marks each, `↵` sends them, escape forgets them · merge |
 | `q` | quit | asks first, and about an unsent draft review if there is one |
 
 **Views** (`'`):

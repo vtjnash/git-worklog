@@ -1405,64 +1405,76 @@ function people(st::BState, have::Vector{String}, extra::Vector{String} = String
     sort(all_; by = l -> (!(l in have), l))
 end
 
-"""Who it is assigned to: toggle one, as a label is toggled. The people the
-list knows are the candidates, and the last row asks for one it does not."""
+"""Who it is assigned to: toggle one, as a label is toggled - or several, space
+marking each and `↵` sending them. The people the list knows are the
+candidates, and the last row asks for one it does not."""
 function assignee_action(st::BState, ctrl::Controller, it::Item)
     m = st.metakey == it.url ? st.meta : nothing
     have = m === nothing ? it.assignees : m.assignees
-    opts = Tuple{String,Any}[(string(l in have ? "[x] " : "[ ] ", l), l)
-                             for l in people(st, have, [it.author])]
-    push!(opts, ("    someone else\u2026", :other))
+    logins = people(st, have, [it.author])
+    opts = Tuple{String,Any}[(l, l) for l in logins]
+    push!(opts, ("someone else\u2026", :other))
+    marks = Union{Nothing,Bool}[[l in have for l in logins]; nothing]
+    # What it is assigned to now, kept as each toggle lands, so the second of
+    # a batch starts from the first and not from the list as it opened.
+    cur = copy(have)
     go(who) = begin
-        on = who in have
+        on = who in cur
         r = Events.toggle_assignee(it.url, who, !on)
-        isempty(r) || (st.status = r; return)
+        isempty(r) || return r
         touch!(it.url)
-        now = on ? filter(!=(who), have) : sort(vcat(have, who))
+        cur = on ? filter(!=(who), cur) : sort(vcat(cur, who))
+        now = cur
         replace_item!(st, with(it; assignees = now))
         # Still this item's: the cursor may have moved while the list was up.
         sm = st.meta
         st.metakey == it.url && sm !== nothing && (st.meta = merge(sm, (assignees = now,)))
-        st.status = string(on ? "unassigned " : "assigned ", who)
+        string(on ? "unassigned " : "assigned ", who)
     end
-    push_view!(ctrl, ChooseView(string("Assignee \u00b7 ", it.ref), "\u21b5 toggles one", opts,
+    push_view!(ctrl, ChooseView(string("Assignee \u00b7 ", it.ref), "\u21b5 toggles one; space marks several", opts,
         l -> l === :other ?
             push_view!(ctrl, PromptView(string("Assign ", it.ref, " to"), "a login",
-                                        b -> go(String(strip(b))))) :
-            go(String(l))))
+                                        b -> (st.status = go(String(strip(b)))))) :
+            (st.status = go(String(l)));
+        marks, onmarks = ls -> (st.status = join([go(String(l)) for l in ls], "; "))))
 end
 
-"""Who is asked to review it: toggle one request, or a team's as `@slug`. The
-people who have already reviewed are candidates too - asking again is how a
-re-review is requested - and the author never is, since GitHub refuses that.
-Needs the metadata fetch, which is where the requests are read from."""
+"""Who is asked to review it: toggle one request, or a team's as `@slug` - or
+several, space marking each. The people who have already reviewed are
+candidates too - asking again is how a re-review is requested - and the author
+never is, since GitHub refuses that. Needs the metadata fetch, which is where
+the requests are read from."""
 function reviewer_action(st::BState, ctrl::Controller, it::Item)
     it.is_pr || (st.status = "not a pull request"; return)
     m = st.metakey == it.url ? st.meta : nothing
     m === nothing && (st.status = "the reviewers have not loaded yet"; return)
     have = vcat(m.requested, "@" .* m.teams)
     cands = filter(!=(it.author), people(st, have, [r.login for r in m.reviews]))
-    opts = Tuple{String,Any}[(string(l in have ? "[x] " : "[ ] ", l), l) for l in cands]
-    push!(opts, ("    someone else\u2026", :other))
+    opts = Tuple{String,Any}[(l, l) for l in cands]
+    push!(opts, ("someone else\u2026", :other))
+    marks = Union{Nothing,Bool}[[l in have for l in cands]; nothing]
+    cur = copy(have)
     go(who) = begin
-        on = who in have
+        on = who in cur
         team = startswith(who, "@")
         r = Events.toggle_reviewer(it.url, lstrip(who, '@'), !on; team = team)
-        isempty(r) || (st.status = r; return)
+        isempty(r) || return r
         touch!(it.url)
-        now = on ? filter(!=(who), have) : vcat(have, who)
+        cur = on ? filter(!=(who), cur) : vcat(cur, who)
+        now = cur
         sm = st.meta
         st.metakey == it.url && sm !== nothing &&
             (st.meta = merge(sm, (requested = filter(x -> !startswith(x, "@"), now),
                                        teams = String[lstrip(x, '@') for x in now if startswith(x, "@")])))
-        st.status = string(on ? "withdrew the request to " : "asked ", who,
-                           on ? "" : " to review")
+        string(on ? "withdrew the request to " : "asked ", who, on ? "" : " to review")
     end
-    push_view!(ctrl, ChooseView(string("Reviewer \u00b7 ", it.ref), "\u21b5 toggles one; @slug is a team", opts,
+    push_view!(ctrl, ChooseView(string("Reviewer \u00b7 ", it.ref),
+        "\u21b5 toggles one; space marks several; @slug is a team", opts,
         l -> l === :other ?
             push_view!(ctrl, PromptView(string("Ask to review ", it.ref), "a login, or @slug for a team",
-                                        b -> go(String(strip(b))))) :
-            go(String(l))))
+                                        b -> (st.status = go(String(strip(b)))))) :
+            (st.status = go(String(l)));
+        marks, onmarks = ls -> (st.status = join([go(String(l)) for l in ls], "; "))))
 end
 
 """Toggle one label, chosen from this item's own and then its repository's.
@@ -1480,21 +1492,27 @@ function label_action(st::BState, ctrl::Controller, it::Item)
         return
     end
     all_ = sort(unique(vcat(it.labels, names)); by = l -> (!(l in have), l))
-    opts = [(string(l in have ? "[x] " : "[ ] ", l), l) for l in all_]
-    push_view!(ctrl, ChooseView(string("Labels · ", it.ref), "↵ toggles one", opts,
-        l -> begin
-            on = l in have
-            r = Events.toggle_label(it.url, l, !on)
-            isempty(r) || (st.status = r; return)
-            touch!(it.url)
-            # The item is rewritten in place. It came from facts.json, which
-            # this cannot write - so without this the metadata pane went on
-            # showing the old set until the next refresh, and the status line
-            # had to apologise for it.
-            replace_item!(st, withlabels(it, on ? filter(!=(l), it.labels) :
-                                             sort(vcat(it.labels, l))))
-            st.status = string(on ? "removed " : "added ", l)
-        end))
+    opts = [(l, l) for l in all_]
+    # The row as each toggle leaves it, so the second of a batch starts from
+    # the first and not from the list as it opened.
+    cur = it
+    go(l) = begin
+        on = l in cur.labels
+        r = Events.toggle_label(it.url, l, !on)
+        isempty(r) || return r
+        touch!(it.url)
+        # The item is rewritten in place. It came from facts.json, which this
+        # cannot write - so without this the metadata pane went on showing the
+        # old set until the next refresh, and the status line had to apologise
+        # for it.
+        cur = withlabels(cur, on ? filter(!=(l), cur.labels) : sort(vcat(cur.labels, l)))
+        replace_item!(st, cur)
+        string(on ? "removed " : "added ", l)
+    end
+    push_view!(ctrl, ChooseView(string("Labels · ", it.ref), "↵ toggles one; space marks several", opts,
+        l -> (st.status = go(l));
+        marks = Union{Nothing,Bool}[l in have for l in all_],
+        onmarks = ls -> (st.status = join([go(l) for l in ls], "; "))))
 end
 
 # --- context expansion ------------------------------------------------------
