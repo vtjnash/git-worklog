@@ -239,7 +239,7 @@ function normalize(@nospecialize(n), lane::AbstractString, login::AbstractString
         # And `requestedReviewer` is null for a deleted account - julia#62245
         # has one - which `event_at` reads as naming nobody.
         #
-        # `last: 50` of six event types together, at no rate-limit cost - a
+        # `last: 50` of seven event types together, at no rate-limit cost - a
         # page of the `review` lane is 4 with the connection and 4 without,
         # measured at 10, 20 and 50. What it truncates is a pull request with
         # fifty such events after the last one naming you; julia#51908, the
@@ -254,6 +254,18 @@ function normalize(@nospecialize(n), lane::AbstractString, login::AbstractString
         # not you being asked).
         rec["review_requested_at"] = event_at(evs, login, ("ReviewRequestedEvent",),
                                               :requestedReviewer; team = lane == "review")
+        # **When somebody else last marked it ready for review**: the author
+        # saying it is finished being written, which is the plainest sign
+        # there is that it wants reading now. It was left out of the table on
+        # the theory that it arrives with the review request that follows -
+        # and when it does not, there is no request to wake anything: a
+        # reviewer asked while it was a draft is not asked again, and an
+        # author may flip it with nobody named at all. So it is a key of its
+        # own since 2026-12-08, dated by the event as a request is, on the
+        # timeline connection already asked for and so at no cost. Back to
+        # draft is not news - it is the author withdrawing the claim, as being
+        # let off a request is - and your own flip is your own keystroke.
+        rec["ready_at"] = event_at(evs, login, ("ReadyForReviewEvent",), nothing)
         # **When anybody last reviewed it**, which is a review *arriving* and so
         # has a time of its own - where `review_decision` is the standing
         # verdict and `review_count` is how many there have been, neither of
@@ -365,6 +377,9 @@ end
 # you - each is somebody naming you, and there is no level at which being asked
 # to review something, or handed it, is noise. `loose` exists to ignore a
 # stranger's CI, and a human asking you for something is the opposite of it.
+# `ready_at` is in both too, for `state_at`'s reason: it is the item changing
+# what it *is*, from a draft to a thing asking to be read, and a stranger's
+# pull request being finished is what watching it loosely is waiting for.
 # `their_comment_at` is in both since 2026-11-12, when a bot stopped being
 # somebody at either level (`their_comment_at`, the function); until then
 # `loose` had `human_comment_at`, the same key past bots too. `state_at` is
@@ -384,9 +399,9 @@ end
 # `Events.merge_state` for where it is asked instead.
 const TRACK_KEYS = Dict{String,Vector{String}}(
     "normal" => ["their_head", "their_comment_at", "review_at", "review_requested_at",
-                 "assigned_at", "state_at", "ci_failed"],
+                 "ready_at", "assigned_at", "state_at", "ci_failed"],
     "loose"  => ["their_head", "their_comment_at", "review_at", "review_requested_at",
-                 "assigned_at", "state_at"],
+                 "ready_at", "assigned_at", "state_at"],
 )
 "The keys of the wake table at `r`'s level: `normal`'s for a row with none."
 track_keys(@nospecialize(r)) = get(TRACK_KEYS, jstr(r, :track, "normal"), TRACK_KEYS["normal"])
@@ -415,6 +430,7 @@ thing to be told.
 const TIMED_KEYS = Dict("their_comment_at" => "their_comment_at",
                         "review_at" => "review_at",
                         "review_requested_at" => "review_requested_at",
+                        "ready_at" => "ready_at",
                         "assigned_at" => "assigned_at",
                         "state_at" => "state_at",
                         "their_head" => "head_at")
@@ -1288,6 +1304,8 @@ function change_of(@nospecialize(old), r)
     d = String[]
     same(jget(old, :review_requested_at), jget(r, :review_requested_at)) ||
         push!(d, "review requested")
+    same(jget(old, :ready_at), jget(r, :ready_at)) ||
+        push!(d, "ready for review")
     same(jget(old, :assigned_at), jget(r, :assigned_at)) ||
         push!(d, "assigned to you")
     same(jget(old, :state_at), jget(r, :state_at)) ||

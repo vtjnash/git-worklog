@@ -52,6 +52,7 @@ Base.@kwdef struct Item
     their_comment_at::String = ""
     review_at::String = ""
     review_requested_at::String = ""
+    ready_at::String = ""
     assigned_at::String = ""
     state_at::String = ""
     new::Bool = false
@@ -167,6 +168,7 @@ function item_of(@nospecialize(r))
             their_comment_at = jstr(r, :their_comment_at, ""),
             review_at = jstr(r, :review_at, ""),
             review_requested_at = jstr(r, :review_requested_at, ""),
+            ready_at = jstr(r, :ready_at, ""),
             assigned_at = jstr(r, :assigned_at, ""),
             state_at = jstr(r, :state_at, ""),
             created = jstr(r, :created, ""),

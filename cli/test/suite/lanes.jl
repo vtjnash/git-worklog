@@ -375,7 +375,8 @@ end
     # the verdict only ever moves because a review arrived, and the arrival is
     # the thing that has a clock. So is a push, since 2026-09-12 - somebody
     # else's, at either level - and so is somebody else finishing the item.
-    for k in ("review_at", "their_head", "state_at", "review_requested_at", "assigned_at")
+    for k in ("review_at", "their_head", "state_at", "review_requested_at", "ready_at",
+              "assigned_at")
         @test all(k in ks for ks in values(W.TRACK_KEYS))
     end
     # Every key but the CI bool is a time, and the bool is not hashed - it is

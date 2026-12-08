@@ -248,7 +248,7 @@ const PR_FIELDS = "\n" * """
       } } }
       reviewThreads(first: 100) { nodes { isResolved isOutdated } }
       timelineItems(last: 50, itemTypes: [REVIEW_REQUESTED_EVENT, REVIEW_DISMISSED_EVENT, ASSIGNED_EVENT,
-                                          CLOSED_EVENT, MERGED_EVENT, REOPENED_EVENT]) {
+                                          CLOSED_EVENT, MERGED_EVENT, REOPENED_EVENT, READY_FOR_REVIEW_EVENT]) {
         nodes {
           __typename
           ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } ... on Team { slug } } }
@@ -257,6 +257,7 @@ const PR_FIELDS = "\n" * """
           ... on ClosedEvent { createdAt actor { login } }
           ... on MergedEvent { createdAt actor { login } }
           ... on ReopenedEvent { createdAt actor { login } }
+          ... on ReadyForReviewEvent { createdAt actor { login } }
         } }
       comments(last: 1) { nodes { author { __typename login } createdAt } }
       reviews(last: 20) { nodes { author { login } state submittedAt } }

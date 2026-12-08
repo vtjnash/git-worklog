@@ -2396,6 +2396,13 @@ end
     # and a thing there is no point sleeping through.
     @test W.moved_stamp(old, row(; state = "MERGED", state_at = "2026-09-12T10:40:00Z"), now_) ==
           "2026-09-12T10:40:00Z"
+    # And so is a draft marked ready, which need bring no request with it.
+    @test W.movement(old, row(; ready_at = "2026-09-12T10:50:00Z"), now_) ==
+          ("2026-09-12T10:50:00Z", "ready_at")
+    # Arriving on a row whose last movement is later is the record catching
+    # up - the day the key shipped - and the mark stays.
+    @test W.moved_stamp(old, row(; ready_at = "2026-09-12T08:00:00Z"), now_) ==
+          "2026-09-12T09:00:00Z"
     # The standing bool is not a key, so it flipping on its own - the timeline
     # truncated past the event that flipped it - is not a movement.
     @test W.moved_stamp(old, row(; review_requested = true), now_) == "2026-09-12T09:00:00Z"
@@ -2525,6 +2532,7 @@ end
     @test W.moved_words(mk(; head_at = "2026-09-12T09:00:00Z", head_by = "alice"), read) == ["pushed"]
     @test W.moved_words(mk(; review_at = "2026-09-12T09:00:00Z"), read) == ["reviewed"]
     @test W.moved_words(mk(; review_requested_at = "2026-09-12T09:00:00Z"), read) == ["review requested"]
+    @test W.moved_words(mk(; ready_at = "2026-09-12T09:00:00Z"), read) == ["ready for review"]
     @test W.moved_words(mk(; assigned_at = "2026-09-12T09:00:00Z"), read) == ["assigned"]
     @test W.moved_words(mk(; state_at = "2026-09-12T09:00:00Z", state = "MERGED"), read) == ["merged"]
     @test W.moved_words(mk(; state_at = "2026-09-12T09:00:00Z", state = "CLOSED"), read) == ["closed"]
@@ -2662,6 +2670,16 @@ end
     @test W.event_at([ev("ReviewRequestedEvent", "2026-09-04T10:00:00Z", "them")], me,
                      req, :requestedReviewer) === nothing
     @test W.event_at(nothing, me, req, :requestedReviewer) === nothing
+    # A draft marked ready: the author's, when somebody else is reading it,
+    # and nothing at all when the flip was yours. Back to draft is not asked.
+    pr(evs) = Dict{String,Any}("__typename" => "PullRequest", "number" => 1,
+                               "timelineItems" => Dict{String,Any}("nodes" => evs))
+    flips = [ev("ReadyForReviewEvent", "2026-09-06T10:00:00Z", "them"),
+             ev("ConvertToDraftEvent", "2026-09-07T10:00:00Z", "them"),
+             ev("ReadyForReviewEvent", "2026-09-08T10:00:00Z", me)]
+    @test W.normalize(pr(flips), "review", me)["ready_at"] == "2026-09-06T10:00:00Z"
+    @test W.normalize(pr(flips[2:3]), "review", me)["ready_at"] === nothing
+    @test W.item_of(W.normalize(pr(flips), "review", me)).ready_at == "2026-09-06T10:00:00Z"
 
     # A comment the same way, carried across your own because
     # `comments(last: 1)` cannot see past it - and across a bot's, at every

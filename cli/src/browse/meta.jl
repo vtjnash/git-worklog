@@ -385,6 +385,7 @@ key_at(it::Item, k::AbstractString) =
     k == "their_comment_at" ? it.their_comment_at :
     k == "review_at" ? it.review_at :
     k == "review_requested_at" ? it.review_requested_at :
+    k == "ready_at" ? it.ready_at :
     k == "assigned_at" ? it.assigned_at :
     k == "state_at" ? it.state_at : ""
 
@@ -416,6 +417,7 @@ moved_word(k::AbstractString, it::Item) =
     k in ("their_comment_at", "human_comment_at") ? "comment" :
     k == "review_at" ? "reviewed" :
     k == "review_requested_at" ? "review requested" :
+    k == "ready_at" ? "ready for review" :
     k == "assigned_at" ? "assigned" :
     k == "state_at" ? (it.state == "OPEN" ? "reopened" : lowercase(it.state)) :
     k == "ci_failed" ? "CI failed" :

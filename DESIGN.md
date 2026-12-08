@@ -336,6 +336,7 @@ item's level.
 | somebody commented | `their_comment_at` | ✓ | ✓ | itself | you, or a bot, are the author |
 | somebody reviewed, or dismissed a review | `review_at` | ✓ | ✓ | itself | you did it |
 | somebody asked you to review | `review_requested_at` | ✓ | ✓ | itself | you did it |
+| somebody marked it ready for review | `ready_at` | ✓ | ✓ | itself | you did it |
 | somebody assigned you | `assigned_at` | ✓ | ✓ | itself | you did it |
 | somebody closed, merged or reopened it | `state_at` | ✓ | ✓ | itself | you did it |
 | your own CI went red | `ci_failed` | ✓ | – | the refresh that saw it | not yours, or it went green |
@@ -372,9 +373,9 @@ The rules behind the table, each of which cost a bug:
   clock: a rebase rewrites the committer date and a force-push of an older
   commit walks it backwards. A review is the **time the newest one arrived**,
   not the verdict and not a count: the verdict only moves because a review
-  arrived. A request, an assignment and a close are the time of the timeline
-  event (`event_at`: the newest of the given kinds whose actor is not you
-  and, where it names somebody, names you).
+  arrived. A request, an assignment, a close and a draft marked ready are
+  the time of the timeline event (`event_at`: the newest of the given kinds
+  whose actor is not you and, where it names somebody, names you).
 - **A bool is an edge, not a value.** `ci_failed` counts becoming true and
   ignores clearing: going green either arrived as the push that fixed it or
   is a rerun of the same commit, and a rerun through pending would wake the
@@ -395,13 +396,19 @@ The rules behind the table, each of which cost a bug:
   (`quiet_closed`, GitHub 19 below), and why the refresh asks by url a
   light row from before its floor that stirred (`stirred`, "The corpus").
 - **Not in the table, on purpose:** `mergeable`, `unresolved`, labels,
-  milestones, title edits, ready-for-review (arrives with the request that
-  follows), a team being asked (the token cannot see it).
+  milestones, title edits, back to draft (the author withdrawing the claim,
+  like a request withdrawn), a team being asked (the token cannot see it).
+- **Ready for review is in the table since 2026-12-08.** It was left out on
+  the theory that it arrives with the request that follows; when it does
+  not - a reviewer asked while it was a draft is not asked again, and an
+  author can flip it naming nobody - nothing woke the row, for the plainest
+  sign there is that the author wants it read now. It costs nothing: one
+  more kind on the timeline connection the lanes already ask for.
 - **What moved since you read is read off the keys, per frame.** The pane's
   `why` row lists, newest first, every key of the wake table whose time is
   past the done stamp - the same stamp `seen_of` compares, so the words are
   the unread - `unread: pushed, comment`, `reviewed`, `review requested`,
-  `assigned`, `merged`, `new`, `woke` for a snooze that ran out, and `agent`
+  `ready for review`, `assigned`, `merged`, `new`, `woke` for a snooze that ran out, and `agent`
   in front of them all for a bell standing on the item's `T` pane, which has
   no time and is standing now (`moved_words`). Computed and not stored: `e`
   empties it and a stamp put back fills it, with no refresh between. Two
