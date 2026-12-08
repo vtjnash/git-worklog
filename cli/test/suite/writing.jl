@@ -258,7 +258,7 @@ end
                                     "body" => " ctx\n-gone\n+added"))
     st.nodes = [n]
     st.loaded = string(st.items[st.sel].url, ":", st.mode)
-    iw = W.layout(160, 50, st.nmeta).riw
+    iw = W.layout(st, 160, 50).riw
 
     # Header row, then one row per diff line.
     st.nrow = 2; @test W.hunk_line_at(st, 1, iw) == (10, "RIGHT")   # context
@@ -347,7 +347,7 @@ end
     @test W.hunk_nodes("diff --git a/a.jl b/a.jl\n@@ -1 +1 @@\n-x\n+y", u)[1].meta["head"] == ""
     st.nodes = ns; st.mode = :diff
     st.loaded = string(u, ":", st.mode)
-    iw = W.layout(160, 50, st.nmeta).riw
+    iw = W.layout(st, 160, 50).riw
     st.nrow = 4
     t = W.compose_target(st, iw)
     @test t[1] === :line && t[2].head == "a" ^ 40

@@ -352,7 +352,7 @@ end
     @test occursin("Put away with x", unstyled(frame(st, 160, 50)))
     @test all(!isempty(W.filter_help(r[1], r[2])) for r in rows if r[1] !== :head)
     @test isempty(W.filter_help(:head, ""))
-    let ctrl = W.Controller(), L = W.layout(160, 50, st.nmeta), f0 = st.filters.show
+    let ctrl = W.Controller(), L = W.layout(st, 160, 50), f0 = st.filters.show
         ctrl.running = true
         W.onmouse_at!(st, W.MouseEvent(:press, 0, 3, L.lh - 1, 0), ctrl; L)
         @test st.filters.show == f0

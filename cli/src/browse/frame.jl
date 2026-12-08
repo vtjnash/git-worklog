@@ -344,7 +344,7 @@ line goes with the bytes, since the frame after has to know to write it: it
 writes only what changed, and the corner is not a change of the frame's.
 """
 function pulse(st::BState, w::Int, h::Int, on::Bool)
-    L = layout(w, h, st.nmeta)
+    L = layout(st, w, h)
     row, col = st.focus === :detail ? (L.ry, L.rx + L.rw - 1) : (L.ly, L.lx + L.lw - 1)
     chrome = TermInput.CHROME[]
     cell = faced(string(TermInput.boxstyle().top.right), on ? chrome.strong : chrome.quiet)
@@ -426,8 +426,9 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
     # The pane sizes to its content, so it is rendered before the heights are
     # settled; only its width is known this early, and only its width is needed.
     mlines = meta_lines(st, it, leftw(w) - 4, at)
-    st.nmeta = meta_hold!(st, length(mlines), w, h)
-    L = layout(w, h, st.nmeta)
+    meta_hold!(st, length(mlines), w, h)
+    st.nmeta = length(mlines)
+    L = layout(st, w, h)
     lw, rw, lh, rh, liw, riw = L.lw, L.rw, L.lh, L.rh, L.liw, L.riw
     if st.lmode === :filters
         frows = filter_rows(st)
@@ -443,14 +444,17 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
         # What the row under the cursor means, at the foot: the labels are a
         # few words of this program's vocabulary, and a sentence is wanted
         # only for the row being decided about. See `filter_help`.
-        fh = filter_help_h(lh)
-        lvis, st.top = window(lrows, st.frow, st.top, lh - 2 - fh)
+        # In the rows the metadata pane leaves showing, help and all: the
+        # help is the row under the cursor's, and under the pane it says
+        # nothing.
+        fh = filter_help_h(L.lvh + 2)
+        lvis, st.top = window(lrows, st.frow, st.top, L.lvh - fh)
         # Over the rows the filters scroll in, and not the help under them.
-        lthumb = panethumb(st.top, lh - 2 - fh, length(lrows))
+        lthumb = panethumb(st.top, L.lvh - fh, length(lrows))
         if fh > 0
             (axis, val, _) = frows[st.frow]
             help = rowwrap(filter_help(axis, val), liw)
-            lvis = vcat(lvis, fill(Row(0, false, row(""), "", 0), lh - 2 - fh - length(lvis)),
+            lvis = vcat(lvis, fill(Row(0, false, row(""), "", 0), L.lvh - fh - length(lvis)),
                         [Row(0, false, faced("─"^liw, THEME.dim), "", 0)],
                         [Row(0, false, faced(rowfit(l, liw), THEME.dim), "", 0)
                          for l in first(rowvpad(help, 0, fh - 1), fh - 1)])
@@ -533,17 +537,29 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
         end
         # The selection's drawn row, which is further down than its index by
         # the import row at the front of the list and every rule above it.
-        lvis, st.top = window(lrows, something(findfirst(==(st.sel), st.listmap), 1),
-                              st.top, lh - 2)
-        lthumb = panethumb(st.top, lh - 2, length(lrows))
+        # The cursor is kept in the rows the metadata pane leaves showing,
+        # and the box is drawn whole from the same top: the rows under the
+        # pane are there, covered, so when the pane goes back down the list
+        # is where it was. The thumb is over the rows that show, since one
+        # over the whole box sat under the pane at the end of the list.
+        _, st.top = window(lrows, something(findfirst(==(st.sel), st.listmap), 1),
+                           st.top, L.lvh)
+        lvis = lrows[st.top:min(end, st.top + lh - 3)]
+        lthumb = panethumb(st.top, L.lvh, length(lrows))
         ltitle = string(st.title, " ", st.sel, "/", length(st.items))
     end
 
     left = bordered([r.text for r in lvis], lw, lh, ltitle;
                     focused = st.focus === :list, thumb = lthumb)
-    L.mh > 0 && append!(left, footer!(bordered(first(mlines, L.mh - 2), lw, L.mh,
-                                   it === nothing ? "meta" : string("meta  ", it.ref);
-                                   focused = false), meta_stamp(st, it, at)))
+    # Its box ends where its slot does, and a box taller than the slot is
+    # laid over the foot of the list's - its bottom border and the rows above
+    # it - rather than the list being cut short for it.
+    if L.mh > 0
+        resize!(left, L.my - L.ly)
+        append!(left, footer!(bordered(first(mlines, L.mh - 2), lw, L.mh,
+                                       it === nothing ? "meta" : string("meta  ", it.ref);
+                                       focused = false), meta_stamp(st, it, at)))
+    end
     right = detail_pane(st, it, rw, rh, st.focus === :detail, at)
 
     # The footnote rows link themselves, in `nodelines`. What is left for

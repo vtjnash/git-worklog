@@ -362,6 +362,12 @@ end
     # It grows with its content, and the list gives way.
     wide = W.layout(160, 50, 30)
     @test wide.mh > L.mh && wide.lh < L.lh
+    # More than its slot holds is drawn over the list, which keeps its height
+    # and shows fewer rows; the pane's bottom stays at the slot's.
+    over = W.layout(160, 50, 30, length(lines))
+    @test over.lh == L.lh && over.mh == wide.mh
+    @test over.my + over.mh == L.my + L.mh
+    @test over.lvh == L.lh - 2 - (over.mh - L.mh)
     # Stacked, it is dropped rather than squeezing what is being read.
     @test W.layout(80, 14).mh == 0
 end

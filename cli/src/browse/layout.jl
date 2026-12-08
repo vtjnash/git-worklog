@@ -41,7 +41,8 @@ end
 leftw(w::Int) = panewidths(w)[2]
 
 """
-    layout(w, h, nmeta) -> NamedTuple
+    layout(w, h, nmeta, hold = nmeta) -> NamedTuple
+    layout(st, w, h)
 
 Where the three panes sit, in screen coordinates.
 
@@ -51,50 +52,57 @@ against is the geometry that was drawn. This used to be worked out twice, and
 the copies had drifted - the key handler measured the detail pane six columns
 narrower than the renderer did, so long lines wrapped differently in the two and
 `n`, `↵` and `[`/`]` acted on the wrong node once a thread ran past a screenful.
+The second form is the one to call with a state to hand: the frame's own
+numbers, so nothing can pass the one and forget the other.
 
 The metadata pane goes under the item list rather than beside the detail: ten
 item numbers at a time is plenty, and the thing being read is the one that wants
-the full height. `nmeta` is how many lines it is laid out for - `meta_hold!`'s
-answer, which is at least what it has to show - so it takes that and the list
-keeps the rest.
+the full height. It has a slot there `hold` lines tall - `meta_hold!`'s answer -
+and the list keeps the rest, so the list is the height the hold says and not
+the height this item says. An item with more than `hold` lines, `nmeta`, has its
+pane drawn up over the foot of the list rather than the list being shortened
+under it: the box is taller and its bottom stays where the slot's is. `lvh` is
+how many of the list's rows that leaves showing, which is what the list keeps
+its cursor within; the box is `lh` all the same, so its window and its scroll
+bar stay where they were. Never so far up that fewer than three show, as the
+pane never took more than that from the list when it was sized to each item.
 """
-function layout(w::Int, h::Int, nmeta::Int = 0)
+function layout(w::Int, h::Int, nmeta::Int = 0, hold::Int = nmeta)
     side, lw, rw = panewidths(w)
     # Row 1 is the title bar and the last two the footer; panes fill the rest.
     # The key help outgrew one line, and letting it truncate hid half of it.
     bodyh = max(6, h - 3)          # title bar, panes, then two rows of footer
     if side
         # The detail keeps the full height; the left column is split between the
-        # list and the metadata, which takes what it needs and leaves the rest.
-        mh = clamp(nmeta + 2, 3, max(3, bodyh - 5))
-        lh, rh = bodyh - mh, bodyh
+        # list and the metadata's slot, which takes what is held and leaves the
+        # rest.
+        slot = clamp(hold + 2, 3, max(3, bodyh - 5))
+        lh, rh = bodyh - slot, bodyh
     else
         lh = clamp(bodyh ÷ 3, 3, 12)
         rest = bodyh - lh
         # Three stacked panes need the room to be three panes. Below that the
         # metadata goes rather than squeezing what is being read.
-        mh = rest >= 9 ? clamp(nmeta + 2, 3, rest - 6) : 0
-        rh = rest - mh
+        slot = rest >= 9 ? clamp(hold + 2, 3, rest - 6) : 0
+        rh = rest - slot
     end
+    mh = slot == 0 ? 0 : clamp(nmeta + 2, slot, max(slot, slot + lh - 5))
     (side = side,
-     lw = lw, lh = lh, lx = 1, ly = 2,
-     mw = lw, mh = mh, mx = 1, my = 2 + lh,
-     rw = rw, rh = rh, rx = side ? lw + 1 : 1, ry = side ? 2 : 2 + lh + mh,
+     lw = lw, lh = lh, lx = 1, ly = 2, lvh = lh - 2 - (mh - slot),
+     mw = lw, mh = mh, mx = 1, my = 2 + lh + slot - mh,
+     rw = rw, rh = rh, rx = side ? lw + 1 : 1, ry = side ? 2 : 2 + lh + slot,
      liw = lw - 4, miw = lw - 4, riw = rw - 4,   # inner: 1 border + 1 pad a side
-     page = max(1, rh - 3), lpage = max(1, lh - 3))
+     page = max(1, rh - 3), lpage = max(1, lh - 3 - (mh - slot)))
 end
 
-"""The rows of item list a held metadata pane always leaves: the ten item
-numbers at a time that are plenty, which `layout` puts the pane under the list
-for. Only the hold is bound by it; an item with more to say than this leaves
-room for still takes it, as it always did, and gives it back."""
-const LIST_KEEP = 10
+layout(st::BState, w::Int, h::Int) = layout(w, h, st.nmeta, st.metahold)
 
 """
     meta_hold!(st, n, w, h) -> Int
 
-How many lines the metadata pane is laid out for, when it has `n` to show: the
-most it has shown at this size of terminal, or `n` if that is more.
+How many lines the metadata pane's slot is laid out for, when it has `n` to
+show: the most it has shown at this size of terminal, up to half the left
+column.
 
 The pane sizes to its content, and its content is a different length on
 nearly every item - a pull request has reviews and checks and an issue has
@@ -103,22 +111,25 @@ after the cursor does. Sized to each, the list above it changed height on
 every `j`: over the real corpus, 267 of 310 neighbouring rows differed. So the
 list's window was moved by the pane under it as well as by the cursor - near
 its bottom it jumped by the difference, back and forth - and the scroll bar's
-thumb was resized on every row. Held at its tallest, the pane grows a few
-times as the cursor first meets a pull request with more to say, and then
-holds still; a shorter item leaves the rest of the box blank.
+thumb was resized on every row. Held at its tallest, the slot grows a few
+times as the cursor first meets an item with more to say, and then holds
+still; a shorter item leaves the rest of the box blank.
+
+Up to half, and not up to what leaves the list its ten rows: held at its
+tallest *without* a bound that low, one long pull request kept three
+quarters of the column for the rest of the session. Past half, the item's
+pane is drawn over the list for as long as it is selected (`layout`), and
+the slot does not follow it. Stacked, it is half of what the detail and it
+share, the detail being what is read.
 
 Forgotten when the terminal changes size, since the lines are wrapped to its
-width and the bound is its height. Held to no more than leaves the list
-`LIST_KEEP` rows beside, or stacked, half of what the detail and it share:
-the detail is what is being read, and on a screen too narrow for two columns
-it is the one giving the rows up.
+width and the bound is its height.
 """
 function meta_hold!(st, n::Int, w::Int, h::Int)
     (w, h) == st.metaholdat || (st.metahold = 0; st.metaholdat = (w, h))
     L = layout(w, h, 0)
-    cap = L.side ? L.lh + L.mh - 4 - LIST_KEEP : (L.mh + L.rh) ÷ 2 - 2
+    cap = (L.side ? L.lh + L.mh : L.mh + L.rh) ÷ 2 - 2
     st.metahold = max(st.metahold, min(n, cap))
-    max(n, st.metahold)
 end
 
 """
@@ -144,12 +155,15 @@ beside_layout(lw::Int, h::Int) =
 Turn a screen position into a pane and a position inside its content area.
 `row` is 1-based within the pane's content, so it indexes the window that pane
 last drew; `col` likewise. Borders, the title bar and the footer return nothing.
+The metadata pane is asked first, border and all, because it may be drawn over
+the foot of the list: what is under the pointer there is the pane on top.
 """
 function hitpane(L, x::Int, y::Int)
-    for (which, px, py, pw, ph, iw) in ((:list, L.lx, L.ly, L.lw, L.lh, L.liw),
-                                        (:meta, L.mx, L.my, L.mw, L.mh, L.miw),
+    for (which, px, py, pw, ph, iw) in ((:meta, L.mx, L.my, L.mw, L.mh, L.miw),
+                                        (:list, L.lx, L.ly, L.lw, L.lh, L.liw),
                                         (:detail, L.rx, L.ry, L.rw, L.rh, L.riw))
-        (px <= x <= px + pw - 1 && py + 1 <= y <= py + ph - 2) || continue
+        (px <= x <= px + pw - 1 && py <= y <= py + ph - 1) || continue
+        py + 1 <= y <= py + ph - 2 || return nothing
         c = x - px - 1
         return 1 <= c <= iw ? (which, y - py, c) : nothing
     end

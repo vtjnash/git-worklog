@@ -193,7 +193,7 @@ end
                             "lambda mu nu xi omicron pi rho sigma tau upsilon phi chi", :md, true)]
     st.loaded = string(st.items[st.sel].url, ":", st.mode)
     st.focus = :detail; st.searchin = :detail
-    iw = W.layout(150, 40, st.nmeta).riw
+    iw = W.layout(st, 150, 40).riw
     body = [r for r in W.rows(st.nodes, iw) if !r.header]
     @test length(body) > 1                          # it really does wrap
     # The two words either side of the break.

@@ -180,7 +180,7 @@ pasted into a list is not the keys it happens to spell."""
 function onpaste!(st::BState, s::AbstractString, ctrl::Controller)
     if st.typing
         h, w = displaysize(ctrl.term)
-        iw = st.diw > 0 ? st.diw : layout(w, h, st.nmeta).riw
+        iw = st.diw > 0 ? st.diw : layout(st, w, h).riw
         TermInput.paste!(st.query, s)
         st.search = text(st.query)
         research!(st, iw)
@@ -233,7 +233,7 @@ end
 
 function handle_key!(st::BState, k::Int, ctrl::Controller, at::DateTime = utcnow())
     h, w = displaysize(ctrl.term)
-    L = layout(w, h, st.nmeta)
+    L = layout(st, w, h)
     # From the last frame, not from `layout`: those agree in the browser and do
     # not when a hosted pane has taken half the screen. `lpage` is the item
     # list's and stays `layout`'s, since the list is not drawn beside a pane.

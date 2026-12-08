@@ -237,7 +237,7 @@ end
     st.focus = :detail                # or the keys below move the list instead
     ctrl = W.Controller(); ctrl.running = true; push!(ctrl.stack, st)
 
-    L = W.layout(170, 40, st.nmeta)
+    L = W.layout(st, 170, 40)
     lw, _ = W.split_box(170)
     wide, narrow = length(W.rows(st.nodes, L.riw)), length(W.rows(st.nodes, lw - 4))
     @test wide != narrow              # or this test proves nothing
@@ -276,7 +276,7 @@ end
                 W.Node("bob  2026-09-02   second", string(long, "\n\n", long), :md, true)]
     st.metakey = st.items[st.sel].url
     st.focus = :detail
-    L = W.layout(170, 40, st.nmeta)
+    L = W.layout(st, 170, 40)
     lw, _ = W.split_box(170)
     wide, narrow = W.rows(st.nodes, L.riw), W.rows(st.nodes, lw - 4)
     @test length(wide) != length(narrow)
@@ -342,7 +342,7 @@ end
     press(B.rx + 10, B.ry + st.hdr + hdr2)
     @test st.nrow == hdr2
     @test hdr2 != findfirst(r -> r.node == 2 && r.header && r.part == 0,
-                            W.rows(st.nodes, W.layout(170, 40, st.nmeta).riw))
+                            W.rows(st.nodes, W.layout(st, 170, 40).riw))
     # Column 1-2 of it is the fold marker.
     press(B.rx + 2, B.ry + st.hdr + hdr2)
     @test !st.nodes[2].open

@@ -25,7 +25,7 @@
     W.handle!(st, W.K_DOWN, ctrl)
     @test st.nrow == 2
     W.handle!(st, W.K_PGDN, ctrl)
-    @test st.nrow == length(W.rows(st.nodes, W.layout(160, 50, st.nmeta).riw))
+    @test st.nrow == length(W.rows(st.nodes, W.layout(st, 160, 50).riw))
     W.handle!(st, W.K_HOME, ctrl)
     @test st.nrow == 1
 

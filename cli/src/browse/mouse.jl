@@ -76,7 +76,7 @@ function onmouse_at!(st::BState, ev::MouseEvent, ctrl::Controller, at::Float64 =
                      L = nothing)
     if L === nothing
         h, w = displaysize(ctrl.term)
-        L = layout(w, h, st.nmeta)
+        L = layout(st, w, h)
     end
     # A drag the thread started is the thread's wherever the pointer goes,
     # since past its top or bottom is where a drag goes to scroll.
@@ -93,7 +93,7 @@ function onmouse_at!(st::BState, ev::MouseEvent, ctrl::Controller, at::Float64 =
         st.focus = :list
         if st.lmode === :filters
             # The foot is a readout of the row under the cursor, not a row.
-            !wheel && row > L.lh - 2 - filter_help_h(L.lh) && return :ok
+            !wheel && row > L.lvh - filter_help_h(L.lvh + 2) && return :ok
             nf = length(filter_rows(st))
             st.frow = wheel ? listmove(ev.kind, st.frow, nf) : clamp(st.top + row - 1, 1, nf)
             wheel || toggle_filter!(st, ctrl)

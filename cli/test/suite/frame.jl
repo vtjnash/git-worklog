@@ -195,7 +195,7 @@ end
     st2.nodes = [W.Node("someone  2026-09-02", "see https://example.com/x here", :md, true)]
     st2.loaded = string(st2.items[st2.sel].url, ":", st2.mode)
     frame(st2, 160, 50)
-    L = W.layout(160, 50, st2.nmeta)
+    L = W.layout(st2, 160, 50)
     ctrl = W.Controller()
     rs = W.rows(st2.nodes, L.riw)
     i = findfirst(x -> occursin("https://example.com/x", unstyled(x.text)), rs)
@@ -218,7 +218,7 @@ end
                        join((string("line ", i) for i in 1:200), "\n\n"), :md, true)]
     st.loaded = string(st.items[st.sel].url, ":", st.mode)
     frame(st, 160, 50)
-    L = W.layout(160, 50, st.nmeta)
+    L = W.layout(st, 160, 50)
     ctrl = W.Controller()
     st.wake = ctrl                  # what arms the timer; not running, so no event
     n = length(W.rows(st.nodes, L.riw))
@@ -287,7 +287,7 @@ end
                             "https://x.invalid/c", true)
     st.loaded = string(st.items[st.sel].url, ":", st.mode)
     frame(st, 150, 40)
-    L = W.layout(150, 40, st.nmeta)
+    L = W.layout(st, 150, 40)
     ctrl = W.Controller()
     rs = W.rows(st.nodes, L.riw, true)
     body = findfirst(r -> occursin("typeinfer", r.src) && !r.header, rs)
@@ -386,7 +386,7 @@ end
     ENV["COLUMNS"], ENV["LINES"] = "160", "50"
     st = mkstate()
     frame(st, 160, 50)
-    L = W.layout(160, 50, st.nmeta)
+    L = W.layout(st, 160, 50)
     ctrl = W.Controller()
 
     # A click on the list pane's content rows selects what the frame drew
@@ -409,7 +409,7 @@ end
     # which is header, not content - so nrow stays put and focus moves.
     st2 = mkstate()
     frame(st2, 160, 50)
-    L = W.layout(160, 50, st2.nmeta)
+    L = W.layout(st2, 160, 50)
     press2(x, y) = W.onmouse!(st2, W.MouseEvent(:press, 0, x, y, 0), ctrl)
     press2(L.rx + 10, L.ry + 1 + st2.hdr)          # first node row (its header)
     @test st2.focus === :detail && st2.nrow == 1
@@ -451,7 +451,7 @@ end
     ENV["COLUMNS"], ENV["LINES"] = "160", "50"
     st = mkstate()
     frame(st, 160, 50)
-    L = W.layout(160, 50, st.nmeta)
+    L = W.layout(st, 160, 50)
     ctrl = W.Controller()
     y0 = L.ry + 1 + st.hdr
     W.onmouse!(st, W.MouseEvent(:press, 0, L.rx + 10, y0 + 1, 0), ctrl)
@@ -998,7 +998,7 @@ end
     # lands on the row it introduces; the import row is still the first.
     ctrl = W.Controller()
     W.render_frame(st, 160, 60, at)
-    L = W.layout(160, 60, st.nmeta)
+    L = W.layout(st, 160, 60)
     @test st.sel == 1 && st.top == 1
     press(y, t) = W.onmouse!(st, W.MouseEvent(:press, 0, L.lx + 3, L.ly + y, 0), ctrl, t)
     @test press(1, 100.0) === :ok
@@ -1024,8 +1024,9 @@ end
     th = W.TermIFrame.thumbglyph(mr)
     function edge(h)
         lines = unstyled.(split(ansi(W.render_frame(st, 160, h)), "\n"))
-        L = W.layout(160, h, st.nmeta)
-        [collect(lines[y])[L.lx + L.lw - 1] for y in (L.ly + 1):(L.ly + L.lh - 2)]
+        L = W.layout(st, 160, h)
+        # The rows of it that show: the metadata pane may be over its foot.
+        [collect(lines[y])[L.lx + L.lw - 1] for y in (L.ly + 1):(L.ly + L.lvh)]
     end
     # A short screen: the list is longer than its box, and the thumb is at
     # the top with the list, a share of the border, the rest of it the border.
@@ -1054,7 +1055,7 @@ end
     # corner while the list has the keys, the detail's when it does.
     st = mkstate(); st.focus = :list
     W.render_frame(st, 160, 50)
-    L = W.layout(160, 50, st.nmeta)
+    L = W.layout(st, 160, 50)
     corner = string(TermInput.boxstyle().top.right)
     line, lit = W.pulse(st, 160, 50, true)
     @test line == L.ly
@@ -1531,7 +1532,7 @@ end
     ENV["COLUMNS"], ENV["LINES"] = "160", "20"
     st.nrow = 25
     frame(st, 160, 20)
-    L = W.layout(160, 20, st.nmeta)
+    L = W.layout(st, 160, 20)
     ctrl = W.Controller()
     @test st.stuck == 1
     W.onmouse!(st, W.MouseEvent(:press, 0, L.rx + 4, L.ry + 1, 0), ctrl)
@@ -1557,21 +1558,45 @@ end
     st = mkstate()
     (w, h) = (160, 50)
     lens = [length(W.meta_lines(st, it, W.leftw(w) - 4)) for it in st.items]
-    tall = argmax(lens)
+    cap = W.layout(w, h, 0).lh + W.layout(w, h, 0).mh
+    cap = cap ÷ 2 - 2
     short = argmin(lens)
-    @test lens[tall] > lens[short]
-    st.sel = tall; frame(st, w, h)
-    lh = W.layout(w, h, st.nmeta).lh
-    @test st.nmeta == lens[tall]
+    mid = findfirst(n -> lens[short] < n <= cap, lens)
+    tall = argmax(lens)
+    @test mid !== nothing && lens[tall] > cap     # the snapshot has all three
+    st.sel = mid; frame(st, w, h)
+    @test st.metahold == lens[mid]
+    lh = W.layout(st, w, h).lh
     st.sel = short; frame(st, w, h)
-    @test st.nmeta == lens[tall]                  # held, not shrunk
-    @test W.layout(w, h, st.nmeta).lh == lh       # so the list kept its height
-    # Never past what leaves the list its ten rows: the hold is bound, and an
-    # item with more to say than that still takes it, and gives it back.
-    @test W.meta_hold!(st, 1000, w, h) == 1000
-    @test W.meta_hold!(st, 0, w, h) == W.layout(w, h, 0).lh + W.layout(w, h, 0).mh - 4 - W.LIST_KEEP
-    @test W.layout(w, h, st.metahold).lh - 2 >= W.LIST_KEEP
-    # A new size forgets it: the lines wrap to the width, the bound is the height.
-    st.sel = short; frame(st, w, h + 1)
-    @test st.nmeta == lens[short]
+    @test st.metahold == lens[mid]                # held, not shrunk
+    @test W.layout(st, w, h).lh == lh             # so the list kept its height
+    # Never past half the column: past it, the pane is drawn up over the foot
+    # of the list while its item is selected, and the list keeps its height.
+    st.sel = tall; st.top = 1
+    f = split(frame(st, w, h), "\n")
+    @test st.metahold == cap
+    @test st.nmeta == lens[tall]
+    L = W.layout(st, w, h)
+    slot = W.layout(w, h, cap)
+    @test L.lh == slot.lh
+    @test L.my < L.ly + L.lh                      # over the list
+    @test L.my + L.mh == slot.my + slot.mh        # from the slot's bottom
+    @test L.lvh == L.lh - 2 - (L.mh - slot.mh)
+    @test length(f) == h && all(width(l) == w for l in f)
+    # The cursor is kept in the rows it leaves showing, which is where its row
+    # was drawn; and a click on the pane there is the pane's, not the list's.
+    at = findfirst(==(st.sel), st.listmap) - st.top + 1
+    @test 1 <= at <= L.lvh
+    @test occursin(st.items[tall].ref, f[L.ly + at])
+    @test W.hitpane(L, 3, L.my + 1)[1] === :meta
+    @test W.hitpane(L, 3, L.my) === nothing       # its border is not a list row
+    # Off it, the pane goes back to its slot and the list is where it was.
+    top = st.top
+    st.sel = short; frame(st, w, h)
+    @test W.layout(st, w, h).lh == L.lh && W.layout(st, w, h).lvh == L.lh - 2
+    @test st.top == top
+    # A new size forgets the hold: the lines wrap to the width, the bound is
+    # the height.
+    frame(st, w, h + 1)
+    @test st.metahold == lens[short]
 end
