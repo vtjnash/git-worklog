@@ -919,11 +919,14 @@ end
 
     # And the note is `mergeStateStatus`, which knows more than `mergeable`
     # does: nothing conflicts here and it still cannot be merged.
-    ms(; status = "CLEAN", mergeable = "MERGEABLE", draft = false, stack = false) =
-        (draft = draft, status = status, mergeable = mergeable, base = "main", stack = stack)
+    ms(; status = "CLEAN", mergeable = "MERGEABLE", draft = false, stack = false,
+       review = "", unresolved = 0, threads_rule = "", checks_failing = 0, checks_waiting = 0) =
+        (draft = draft, status = status, mergeable = mergeable, base = "main", stack = stack,
+         review = review, unresolved = unresolved, threads_rule = threads_rule,
+         checks_failing = checks_failing, checks_waiting = checks_waiting)
     @test W.merge_note(ms()) == "clean"
     @test W.merge_note(ms(status = "BEHIND")) == "behind main"
-    @test occursin("required", W.merge_note(ms(status = "BLOCKED")))
+    @test startswith(W.merge_note(ms(status = "BLOCKED")), "blocked")
     @test occursin("conflicts with main", W.merge_note(ms(status = "DIRTY")))
     @test W.merge_note(ms(status = "UNSTABLE")) == "mergeable"   # the checks row says the checks
     @test occursin("draft", W.merge_note(ms(draft = true)))
@@ -944,4 +947,54 @@ end
     @test W.merge_reason(ms(status = "UNKNOWN")) == "mergeable — no conflicts"
     @test startswith(W.merge_reason(ms(stack = true)), "in a stack")
     @test occursin("still working out", W.merge_reason(ms(status = "UNKNOWN", mergeable = "UNKNOWN")))
+    # BLOCKED, and every reason there is a sign of, since GitHub does not
+    # say which: one on the line, several as a list, none as what was looked
+    # at - and found clear, which is most often GitHub not having caught up.
+    blocked(; kw...) = W.merge_reason(ms(; status = "BLOCKED", kw...))
+    @test occursin("all look clear", blocked()) && occursin("ask again", blocked())
+    @test blocked(review = "CHANGES_REQUESTED") == "blocked — changes requested"
+    @test blocked(review = "REVIEW_REQUIRED") == "blocked — a review is required"
+    @test blocked(checks_failing = 2) == "blocked — 2 required checks failing"
+    @test blocked(checks_waiting = 1) == "blocked — 1 required check not finished"
+    # Conversations under classic protection, whose setting cannot be read,
+    # are a reason all the same - libuv/libuv's #5497 was blocked by one
+    # unresolved thread and nothing else - and not where a ruleset says they
+    # need not be resolved.
+    @test blocked(unresolved = 1) == "blocked — 1 unresolved conversation"
+    @test blocked(unresolved = 2, threads_rule = "yes") == "blocked — 2 unresolved conversations"
+    @test occursin("all look clear", blocked(unresolved = 2, threads_rule = "no"))
+    @test blocked(review = "CHANGES_REQUESTED", unresolved = 2, checks_failing = 1) ==
+          "blocked — GitHub does not say which of these:\n  • changes requested\n" *
+          "  • 1 required check failing\n  • 2 unresolved conversations"
+    # The pane has one row, so a list there is a comma-separated one.
+    @test W.merge_note(ms(status = "BLOCKED", review = "REVIEW_REQUIRED", unresolved = 1)) ==
+          "blocked — a review is required, 1 unresolved conversation"
+    @test W.merge_note(ms(status = "BLOCKED")) == "blocked — by nothing this can see"
+    # The required checks, by name at the worse of their runs - a check that
+    # ran for two events is one requirement - and a check a ruleset requires
+    # that has not reported at all is waiting, which GitHub lists nowhere.
+    run(name, status, conclusion; req = true) = Dict{String,Any}(
+        "name" => name, "status" => status, "conclusion" => conclusion, "isRequired" => req)
+    stat(ctx, state; req = true) = Dict{String,Any}("context" => ctx, "state" => state,
+                                                    "isRequired" => req)
+    resp(nodes) = Dict{String,Any}("tip" => Dict{String,Any}("nodes" => [Dict{String,Any}(
+        "commit" => Dict{String,Any}("statusCheckRollup" => Dict{String,Any}(
+            "contexts" => Dict{String,Any}("nodes" => nodes))))]))
+    @test W.Events.required_checks(resp([
+        run("labels", "COMPLETED", "SUCCESS"), run("labels", "COMPLETED", "FAILURE"),
+        run("typos", "IN_PROGRESS", nothing), run("lint", "COMPLETED", "FAILURE"; req = false),
+        stat("Launch", "PENDING"), stat("buildkite", "ERROR"),
+        stat("optional", "FAILURE"; req = false)]), ["Launch", "never ran", "optional"]) == (2, 3)
+    @test W.Events.required_checks(Dict{String,Any}(), String[]) == (0, 0)
+    # Off the wire and back out of the cache in the same shape; an entry from
+    # before the fields were asked for is a block with nothing seen.
+    sh = W.Events._merge_shape(Dict{String,Any}("id" => "x", "oid" => "", "state" => "OPEN",
+        "mergeable" => "MERGEABLE", "status" => "BLOCKED", "base" => "v1.x", "commits" => 1,
+        "review" => "REVIEW_REQUIRED", "unresolved" => 3, "threads_rule" => "yes",
+        "checks_failing" => 1, "checks_waiting" => 2))
+    @test (sh.review, sh.unresolved, sh.threads_rule, sh.checks_failing, sh.checks_waiting) ==
+          ("REVIEW_REQUIRED", 3, "yes", 1, 2)
+    old = W.Events._merge_shape(Dict{String,Any}("id" => "x", "oid" => "", "state" => "OPEN",
+        "mergeable" => "MERGEABLE", "status" => "BLOCKED", "base" => "v1.x", "commits" => 1))
+    @test (old.review, old.unresolved, old.threads_rule, old.checks_failing) == ("", 0, "", 0)
 end

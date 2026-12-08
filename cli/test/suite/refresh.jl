@@ -2140,14 +2140,14 @@ end
     # And what was fetched for one item is not said about another.
     @test says(W.Item(; base..., url = "https://example.invalid/pr/2", state = "OPEN")) == ""
     # A value wider than the pane wraps under itself at the value column
-    # rather than being cut at the edge: "blocked — a required review or check
-    # is missing" is 46 columns, and the pane is often 40.
-    st.merge = ms(; status = "BLOCKED")
+    # rather than being cut at the edge: "blocked — a review is required, 2
+    # unresolved conversations" is 57 columns, and the pane is often 40.
+    st.merge = ms(; status = "BLOCKED", review = "REVIEW_REQUIRED", unresolved = 2)
     ls = unstyled.(W.meta_lines(st, W.Item(; base..., state = "OPEN"), 40))
     i = findfirst(l -> startswith(l, "mergeable"), ls)
     @test i !== nothing && startswith(ls[i + 1], " "^10) && !isspace(ls[i + 1][11])
     @test all(width(l) <= 40 for l in ls)
-    @test occursin("check is missing", ls[i + 1])
+    @test occursin("unresolved", ls[i + 1])
 end
 
 @testset "a pull request's place in a stack is on its row and the pane" begin

@@ -589,7 +589,7 @@ function merge_note(ms)
     ms.status == "CLEAN" && return "clean"
     ms.status == "HAS_HOOKS" && return "clean, with hooks on the base branch"
     ms.status == "BEHIND" && return string("behind ", ms.base)
-    ms.status == "BLOCKED" && return "blocked — a required review or check is missing"
+    ms.status == "BLOCKED" && return blocked_line(ms)
     ms.status == "DIRTY" && return string("conflicts with ", ms.base)
     # Mergeable with checks failing that are not required: the checks row is
     # a line up and says which, so the failing is not said twice.
@@ -597,6 +597,49 @@ function merge_note(ms)
     ms.mergeable == "CONFLICTING" && return string("conflicts with ", ms.base)
     ms.mergeable == "MERGEABLE" && return "mergeable"
     "computing"                 # GitHub's, lazily, on being asked; ask again
+end
+
+"""What could be holding up a `BLOCKED` pull request, as far as can be seen:
+every reason there is a sign of, since GitHub says `BLOCKED` and not which.
+
+Changes requested, a review required, required checks failing or not yet
+finished, and unresolved conversations - those unless a ruleset says they
+need not be resolved, since under classic branch protection, whose setting
+cannot be read, they may well be the reason (libuv's are). Empty when none
+of them is there: something this cannot see, which `blocked_line` says.
+"""
+function blocked_why(ms)
+    why = String[]
+    ms.review == "CHANGES_REQUESTED" && push!(why, "changes requested")
+    ms.review == "REVIEW_REQUIRED" && push!(why, "a review is required")
+    plural(n, one) = string(n, " ", one, n == 1 ? "" : "s")
+    ms.checks_failing > 0 && push!(why, string(plural(ms.checks_failing, "required check"), " failing"))
+    ms.checks_waiting > 0 && push!(why, string(plural(ms.checks_waiting, "required check"), " not finished"))
+    ms.unresolved > 0 && ms.threads_rule != "no" &&
+        push!(why, plural(ms.unresolved, "unresolved conversation"))
+    why
+end
+
+"""`blocked_why` as the pane's one row: the reasons in a list, or that none
+is to be seen."""
+function blocked_line(ms)
+    why = blocked_why(ms)
+    isempty(why) ? "blocked — by nothing this can see" : string("blocked — ", join(why, ", "))
+end
+
+"""`blocked_why` for the merge composer and its question, where there is room:
+one reason on the line, several as a list - since GitHub does not say which,
+and any of them could be - and none as what was looked at and found clear."""
+function blocked_reason(ms)
+    why = blocked_why(ms)
+    # Not a puzzle as often as it looks: GitHub works the state out lazily,
+    # and the first answer after a while unasked is a stale `BLOCKED` that
+    # the next one, a moment later, calls `CLEAN` (JuliaLang/julia, nine of
+    # them at once, 2026-12-08).
+    isempty(why) && return "blocked — but reviews, required checks and conversations all " *
+                           "look clear, so GitHub may not have caught up; ask again"
+    length(why) == 1 && return string("blocked — ", why[1])
+    string("blocked — GitHub does not say which of these:", join(string.("\n  • ", why)))
 end
 
 """The same answer as `merge_note`, as a sentence, for the merge composer and
@@ -616,7 +659,7 @@ function merge_reason(ms)
         return "ready to merge — no conflicts, checks pass, and the base branch has hooks"
     ms.status == "BEHIND" &&
         return string("behind ", ms.base, " — it has to be brought up to date first")
-    ms.status == "BLOCKED" && return "blocked — a required review or check is missing"
+    ms.status == "BLOCKED" && return blocked_reason(ms)
     ms.status == "DIRTY" && return string("conflicts with ", ms.base, " — resolve them first")
     ms.status == "UNSTABLE" &&
         return "mergeable — no conflicts, but checks that are not required are failing"

@@ -1175,6 +1175,21 @@ Do not simplify any of these away.
   readable but your own. The last commit GitHub committed for them on the
   base branch (`noreply@github.com`) carries the one it chose, so
   `merge_authors` reads that, and calls anything else a guess.
+- **`BLOCKED` says nothing of why, and classic protection cannot be read.**
+  `branchProtectionRule` and `/branches/b/protection` are refused to `gh`'s
+  token even for an admin; a ruleset (`Ref.rules`) and a check's
+  `isRequired(pullRequestNumber:)` are readable by anyone who can read the
+  repository. So `merge_state` asks for every sign of a reason there is -
+  `reviewDecision`, unresolved threads, required checks failing or not yet
+  reported - and `blocked_why` lists them all, as possibilities. libuv/libuv
+  requires conversations resolved through classic protection: its blocked
+  pull requests with an unresolved thread had no other reason (#5497,
+  #5324), and none with one was `CLEAN` (2026-12-08).
+- **`mergeStateStatus` is stale before it is asked.** Nine JuliaLang/julia
+  pull requests listed `BLOCKED` by search and by `gh pr list` were `CLEAN`
+  the moment each was asked for alone, and by search too after that
+  (2026-12-08). So a block with no reason to be seen says GitHub may not
+  have caught up, rather than inventing one.
 
 ### Julia's Markdown
 

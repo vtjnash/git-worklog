@@ -2187,6 +2187,20 @@ through it, on github.com or by `gh stack merge`, and `mergePullRequest`
 refuses it - the bottom one too - while `mergeable` and `mergeStateStatus` say
 `MERGEABLE` and `CLEAN` of it.
 
+`review`, `unresolved`, `threads_rule`, `checks_failing` and `checks_waiting`
+are what can be seen of *why* a `BLOCKED` one is, which GitHub does not say:
+`reviewDecision`; the review threads not yet resolved, and whether the base
+branch's rulesets require them resolved (`"yes"`, `"no"`, or `""` for no
+ruleset saying); and the required checks on the head that failed, and that
+have not finished - or not started, for a check a ruleset requires by name
+that has not reported at all. A ruleset is readable by anyone who can read
+the repository, and so is a check's `isRequired`; classic branch protection
+is not - even an admin's `gh` token is refused it - so under it whether
+conversations must be resolved is not known. libuv/libuv requires it that
+way: every one of its open pull requests with an unresolved thread and no
+other reason was `BLOCKED`, and none was `CLEAN` (2026-12-08). See
+`blocked_why`.
+
 An entry older than `ttl` but younger than `keep` is handed back only when it
 says CONFLICTING. That answer holds until somebody rebases, and being late to
 see it cleared costs nothing; a clean answer that has gone wrong is the one
@@ -2202,14 +2216,26 @@ function merge_state(url::AbstractString; ttl = 30.0, keep = ttl)
     key = merge_key(url)
     hit = cache_get(key, ttl; keep_s = keep)
     hit !== nothing && merge_usable(hit, ttl) && return _merge_shape(hit[1])
+    m = match(r"/pull/(\d+)", url)
+    num = m === nothing ? 0 : parse(Int, something(m[1]))
     d = gh_graphql(
-        "query(\$u: URI!) { resource(url: \$u) { ... on PullRequest {\n" *
+        "query(\$u: URI!, \$n: Int!) { resource(url: \$u) { ... on PullRequest {\n" *
         "      id state isDraft mergeable mergeStateStatus\n" *
         "      headRefOid baseRefName commits { totalCount } stack { number }\n" *
+        "      reviewDecision reviewThreads(first: 100) { nodes { isResolved } }\n" *
+        "      baseRef { rules(first: 50) { nodes { parameters {\n" *
+        "        ... on PullRequestParameters { requiredReviewThreadResolution }\n" *
+        "        ... on RequiredStatusChecksParameters { requiredStatusChecks { context } }\n" *
+        "      } } } }\n" *
+        "      tip: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) {\n" *
+        "        nodes { ... on CheckRun { name status conclusion isRequired(pullRequestNumber: \$n) }\n" *
+        "                ... on StatusContext { context state isRequired(pullRequestNumber: \$n) } }\n" *
+        "      } } } } }\n" *
         "      author { login ... on User { id name } ... on Bot { id } }\n      " *
         _MERGE_TEXT *
         "repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed }\n" *
-        "  } }\n  viewer { id login name } }"; vars = Dict{String,Any}("u" => String(url)))
+        "  } }\n  viewer { id login name } }";
+        vars = Dict{String,Any}("u" => String(url), "n" => num))
     r = jobj(d, :resource)
     id = jstr(r, :id)
     id === nothing && return nothing
@@ -2224,6 +2250,15 @@ function merge_state(url::AbstractString; ttl = 30.0, keep = ttl)
             "headline" => jstr(r, Symbol(lowercase(m), "h"), ""),
             "body" => jstr(r, Symbol(lowercase(m), "b"), ""))
         for m in allowed)
+    unresolved = count(t -> jbool(t, :isResolved) === false,
+                       jlist(jobj(r, :reviewThreads), :nodes))
+    params = [jobj(n, :parameters) for n in jlist(jobj(jobj(r, :baseRef), :rules), :nodes)]
+    tr = [b for b in (jbool(p, :requiredReviewThreadResolution) for p in params) if b !== nothing]
+    threads_rule = any(tr) ? "yes" : isempty(tr) ? "" : "no"
+    (checks_failing, checks_waiting) = required_checks(
+        r, String[c for p in params for c in (jstr(x, :context, "")
+                                              for x in jlist(p, :requiredStatusChecks))
+                  if !isempty(c)])
     v = OrderedDict{String,Any}(
         "id" => id, "oid" => jstr(r, :headRefOid, ""),
         "state" => jstr(r, :state, ""),
@@ -2233,6 +2268,9 @@ function merge_state(url::AbstractString; ttl = 30.0, keep = ttl)
         "base" => jstr(r, :baseRefName, ""),
         "commits" => jint(jobj(r, :commits), :totalCount, 0),
         "stack" => jobj(r, :stack) !== nothing,
+        "review" => jstr(r, :reviewDecision, ""), "unresolved" => unresolved,
+        "threads_rule" => threads_rule,
+        "checks_failing" => checks_failing, "checks_waiting" => checks_waiting,
         "methods" => allowed, "text" => txt,
         "author" => jstr(au, :login, ""), "author_id" => jstr(au, :id, ""),
         "author_name" => jstr(au, :name, ""),
@@ -2254,13 +2292,46 @@ const MergeInfo = @NamedTuple{id::String, oid::String, state::String, draft::Boo
                               mergeable::String, status::String, base::String,
                               commits::Int, stack::Bool, methods::Vector{String},
                               text::Dict{String,Tuple{String,String}},
-                              author::NTuple{3,String}, viewer::NTuple{3,String}}
+                              author::NTuple{3,String}, viewer::NTuple{3,String},
+                              review::String, unresolved::Int, threads_rule::String,
+                              checks_failing::Int, checks_waiting::Int}
 merge_info(; id = "", oid = "", state = "", draft = false, mergeable = "UNKNOWN",
            status = "UNKNOWN", base = "", commits = 0, stack = false, methods = String[],
            text = Dict{String,Tuple{String,String}}(), author = ("", "", ""),
-           viewer = ("", "", "")) =
+           viewer = ("", "", ""), review = "", unresolved = 0, threads_rule = "",
+           checks_failing = 0, checks_waiting = 0) =
     MergeInfo((id, oid, state, draft, mergeable, status, base, commits, stack, methods, text,
-               author, viewer))
+               author, viewer, review, unresolved, threads_rule, checks_failing, checks_waiting))
+
+"""The required checks on a pull request's head, as `(failing, waiting)`, off
+`merge_state`'s answer `r`: each counted once by its name - a check that ran
+twice, for two events, is one requirement - at the worse of its runs. Waiting
+is not finished, and also not started: a name in `wanted`, what a ruleset
+requires, with no run at all, which GitHub lists nowhere else."""
+function required_checks(r, wanted::Vector{String})
+    cs = jlist(jobj(r, :tip), :nodes)
+    roll = jobj(jobj(length(cs) == 1 ? cs[1] : nothing, :commit), :statusCheckRollup)
+    worst = Dict{String,Int}()          # 0 passed, 1 waiting, 2 failing
+    seen = Set{String}()
+    for c in jlist(jobj(roll, :contexts), :nodes)
+        name = something(jstr(c, :name), jstr(c, :context), "")
+        push!(seen, name)
+        jbool(c, :isRequired) === true || continue
+        st = jstr(c, :status)
+        how = if st !== nothing         # a check run
+            st != "COMPLETED" ? 1 :
+                jstr(c, :conclusion, "") in ("SUCCESS", "NEUTRAL", "SKIPPED") ? 0 : 2
+        else                            # a commit status
+            s = jstr(c, :state, "")
+            s == "SUCCESS" ? 0 : s in ("PENDING", "EXPECTED") ? 1 : 2
+        end
+        worst[name] = max(get(worst, name, 0), how)
+    end
+    for w in wanted
+        w in seen || (worst[w] = 1)
+    end
+    (count(==(2), values(worst)), count(==(1), values(worst)))
+end
 
 "Both a fresh fetch and a cache hit reach the caller in the same shape."
 _merge_shape(v) = merge_info(id = something(jstr(v, :id)), oid = something(jstr(v, :oid)),
@@ -2276,7 +2347,12 @@ _merge_shape(v) = merge_info(id = something(jstr(v, :id)), oid = something(jstr(
                              author = (jstr(v, :author, ""), jstr(v, :author_id, ""),
                                        jstr(v, :author_name, "")),
                              viewer = (jstr(v, :viewer, ""), jstr(v, :viewer_id, ""),
-                                       jstr(v, :viewer_name, "")))
+                                       jstr(v, :viewer_name, "")),
+                             review = jstr(v, :review, ""),
+                             unresolved = jint(v, :unresolved, 0),
+                             threads_rule = jstr(v, :threads_rule, ""),
+                             checks_failing = jint(v, :checks_failing, 0),
+                             checks_waiting = jint(v, :checks_waiting, 0))
 
 "The messages under `text`, by method, off either a fetch or the cache."
 function merge_text(t)
