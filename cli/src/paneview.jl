@@ -1027,7 +1027,15 @@ mutable struct WorktreeView <: View
                                     # rebuilds the rows
     places::WtPlaces                # where it was: the browser's, so the
                                     # next `"` opens there (`remember!`)
+    query::LineInput                # `/`: what narrows every list, kept
+    typing::Bool                    # after `↵`; this view's alone
+    caret::Union{Nothing,Tuple{Int,Int}}  # the query's, while it is typed
 end
+WorktreeView(items, rows, brows, mode, sel, top, bsel, btop, asel, atop, status, pending,
+             wake, onitem, onadopt, source, lastclick, listed, places) =
+    WorktreeView(items, rows, brows, mode, sel, top, bsel, btop, asel, atop, status, pending,
+                 wake, onitem, onadopt, source, lastclick, listed, places,
+                 LineInput(""), false, nothing)
 
 tell!(v::WorktreeView, s::AbstractString) = (v.status = String(s); true)
 
@@ -1075,9 +1083,9 @@ function worktree_reload!(v::WorktreeView; sessions::Vector{Session} = session_l
     was = Dict(m => keyat(v, m) for m in WT_MODES)
     v.rows, v.brows = place_rows(v.items; withdirty = false, sessions)
     v.listed = sessions
-    v.sel = clamp(v.sel, 1, length(v.rows) + 1)       # the row that adds one
-    v.bsel = clamp(v.bsel, 1, max(1, length(v.brows)))
-    v.asel = clamp(v.asel, 1, max(1, count(isactive, v.rows)))
+    v.sel = clamp(v.sel, 1, length(shown(v, :worktrees)) + 1)   # the row that adds one
+    v.bsel = clamp(v.bsel, 1, max(1, length(shown(v, :branches))))
+    v.asel = clamp(v.asel, 1, max(1, length(shown(v, :active))))
     for m in WT_MODES
         seek!(v, m, was[m])
     end
@@ -1212,8 +1220,36 @@ isactive(r::WorktreeRow) = any(s -> s.kind === :shell || s.kind === :agent, r.se
 something running in them, or the branches. `active` is the first filtered by
 `isactive`, so it is the same rows drawn the same way, and a key does on one
 there what it does on it in the whole list."""
-shown(v, m::Symbol = v.mode) = m === :branches ? v.brows :
-                               m === :active ? filter(isactive, v.rows) : v.rows
+function shown(v, m::Symbol = v.mode)
+    rs = m === :branches ? v.brows : m === :active ? filter(isactive, v.rows) : v.rows
+    q = lowercase(text(v.query))
+    isempty(q) ? rs : filter(r -> occursin(q, lowercase(haystack(r))), rs)
+end
+
+"""What `/` looks in: what the row says, and the whole of it - the path, the
+branch, the repo, the item's number and title, what each session's pane is
+titled - rather than the columns as cut to the screen, so a title past the
+edge is still found. A substring, as the browser's list search is."""
+haystack(r::WorktreeRow) =
+    join(vcat([r.repo, r.path, r.name, r.branch],
+              r.item === nothing ? String[] : [r.item.ref, r.item.title],
+              [x.title for x in r.sessions]), '\n')
+haystack(r::BranchRow) =
+    join(vcat([r.repo, r.name, r.upstream, r.worktree],
+              r.item === nothing ? String[] : [r.item.ref, r.item.title]), '\n')
+
+"""Drop the `/` query, the cursor staying on its row: a jump to a row the query
+hides - `↵` on a branch, `\``, a worktree just made - asks for that row, and
+the query is what is in the way."""
+function clear_query!(v)
+    isempty(text(v.query)) && return false
+    was = Dict(m => keyat(v, m) for m in WT_MODES)
+    settext!(v.query.buf, "")
+    for m in WT_MODES
+        seek!(v, m, was[m])
+    end
+    true
+end
 
 """How many rows the cursor can be on: `shown`, and in the whole worktree list
 one more - the row at the bottom that makes a new one, the way the import row
@@ -1221,7 +1257,7 @@ at the top of the browser's list makes a new item."""
 nshown(v) = length(shown(v)) + (v.mode === :worktrees)
 
 "Is the cursor on the row that makes a new worktree?"
-onnew(v) = v.mode === :worktrees && v.sel == length(v.rows) + 1
+onnew(v) = v.mode === :worktrees && v.sel == length(shown(v)) + 1
 
 "The cursor and the scroll of the mode showing, or of `m` - each mode keeps its own."
 cursor(v, m::Symbol = v.mode) = m === :branches ? (v.bsel, v.btop) :
@@ -1312,7 +1348,8 @@ function step_wt!(v, dir::Int)
     s = pop!(from)
     v.mode = s.mode
     word = dir < 0 ? "back to " : "forward to "
-    seek!(v, s.mode, s.key) || return string(word, s.mode, "; the row is gone")
+    seek!(v, s.mode, s.key) || (clear_query!(v) && seek!(v, s.mode, s.key)) ||
+        return string(word, s.mode, "; the row is gone")
     r = currow(v)
     string(word, r isa WorktreeRow ? r.name : r isa BranchRow ? r.name : "the new worktree row",
            " in ", s.mode)
@@ -1458,19 +1495,37 @@ function render(v::WorktreeView, w::Int, h::Int)
     # list is the row that adds one, so an empty list is one that has no rows
     # rather than one that drew nothing.
     isempty(rs) && push!(body, faced(
+        !isempty(text(v.query)) ? string("nothing here matches /", text(v.query)) :
         branches ? "no branches — none of the registered repos is here" :
         v.mode === :active ? "nothing running — t or T on a worktree starts something" :
                              "no worktrees — register a repo with e, t or T on an item",
         THEME.dim))
     # The keys this list had first lead, so a narrow footer cuts the newer.
-    keys = branches ? "↵ its worktree, or make one · h item · a adopt · tab worktrees · r refresh · q back · n/N repo · ` ~ back, forward" :
-           onnew(v) ? "↵ make a worktree, for a branch that is here or a new one · tab active · q back · N repo" :
+    keys = branches ? "↵ its worktree, or make one · h item · a adopt · tab worktrees · r refresh · q back · n/N repo · / search · ` ~ back, forward" :
+           onnew(v) ? "↵ make a worktree, for a branch that is here or a new one · tab active · q back · N repo · / search" :
                       string("↵/t shell · T agent · h item · a adopt · K kill · tab ",
                              v.mode === :active ? "branches" : "active",
-                             " · r refresh · q back · n/N repo · ` ~ back, forward")
+                             " · r refresh · q back · n/N repo · / search · ` ~ back, forward")
+    q = text(v.query)
+    nrows = string(length(rs), length(rs) == 1 ? " row" : " rows")
+    v.caret = nothing
+    foot = if v.typing
+        # The query line, as the browser's list draws its own: the field
+        # scrolls sideways rather than being cut, with the terminal's cursor
+        # in it.
+        trail = string("   ", isempty(q) ? "" : string(nrows, " · "), "↵ keep · esc drop")
+        fw = max(w - 1 - textwidth(trail), min(w - 1, 20))
+        f, fc = TermInput.field(q, TermInput.column(v.query), fw)
+        v.caret = (h, 1 + fc)
+        faced("/", THEME.bold) * f * faced(trail, THEME.dim)
+    elseif !isempty(q) && isempty(v.status)
+        # Standing, so only when there is nothing that just happened to say.
+        faced("/" * q, THEME.bold) * faced(string("  ", nrows, " · / to search again · esc clears"), THEME.dim)
+    else
+        faced(rowfit(isempty(v.status) ? keys : v.status, w), THEME.dim)
+    end
     rows = vcat(bordered(body, w, h - 2, String(v.mode)),
-                Styled[faced(rowfit(list_legend(branches), w), THEME.dim),
-                       faced(rowfit(isempty(v.status) ? keys : v.status, w), THEME.dim)])
+                Styled[faced(rowfit(list_legend(branches), w), THEME.dim), rowfit(foot, w)])
     Styled[rowpad(x, w) for x in first(rowvpad(rows, w, h), h)]
 end
 
@@ -1723,6 +1778,7 @@ function make_worktree!(v::WorktreeView, repo::AbstractString, branch::AbstractS
     end
     from = wt_spot(v)
     worktree_reload!(v)
+    clear_query!(v)
     i = findfirst(x -> wtkey(x.path) == wtkey(dest), v.rows)
     i === nothing && return string("made ", dest, ", which is not in the list yet · r re-reads")
     v.mode = :worktrees
@@ -1757,6 +1813,7 @@ the next `"` (`remember!`), `h` and `q` and a pane opened in its place
 included, which all leave by the `return` that skips whatever comes after it
 in `wt_key!`."""
 function handle!(v::WorktreeView, k::Int, ctrl)
+    v.typing && return wt_typing!(v, k, ctrl)
     k = unmodified(k)
     from = wt_spot(v)
     out = wt_key!(v, k, ctrl)
@@ -1766,6 +1823,43 @@ function handle!(v::WorktreeView, k::Int, ctrl)
     out
 end
 
+"""While the `/` query is typed it takes every key, as the browser's does, so
+`/julia` is a search and not five commands - but `↑` and `↓`, which the field
+has no use for, still walk what it leaves. `↵` keeps it, escape drops it. The
+cursor stays on its row while that row still matches, and goes to the top of
+what does when it stops."""
+function wt_typing!(v::WorktreeView, k::Int, ctrl)
+    if k in (13, 10)
+        v.typing = false
+    elseif k == 27
+        v.typing = false
+        clear_query!(v)
+    elseif unmodified(k) in (K_UP, K_DOWN)
+        n = nshown(v)
+        n > 0 && setcursor!(v, clamp(cursor(v)[1] + (unmodified(k) == K_UP ? -1 : 1), 1, n))
+    else
+        requery!(() -> TermInput.handle!(v.query, k), v)
+    end
+    remember!(v)
+    :ok
+end
+
+"Change the query by `f`, each list's cursor staying on its row if it can."
+function requery!(f, v::WorktreeView)
+    was = Dict(m => keyat(v, m) for m in WT_MODES)
+    q = text(v.query)
+    f()
+    text(v.query) == q && return
+    for m in WT_MODES
+        seek!(v, m, was[m]) || setcursor!(v, 1, 1; mode = m)
+    end
+end
+
+onpaste!(v::WorktreeView, s::AbstractString, ::Any) =
+    (v.typing && requery!(() -> TermInput.paste!(v.query, s), v); :ok)
+
+viewcursor(v::WorktreeView, ::Int, ::Int) = v.typing ? v.caret : nothing
+
 function wt_key!(v::WorktreeView, k::Int, ctrl)
     n = nshown(v)
     # A page is the rows the last frame had room for: rows here are of
@@ -1774,8 +1868,15 @@ function wt_key!(v::WorktreeView, k::Int, ctrl)
     page = length(listwindow(row_heights(v), cursor(v)..., max(1, h - 5))[3])
     to = listmove(k, cursor(v)[1], n, page)
     r = currow(v)
-    if k == Int('q') || k == 27
+    if k == 27 && clear_query!(v)
+        # Escape takes a standing query away before it takes the list.
+        v.status = ""
+    elseif k == Int('q') || k == 27
         return :pop
+    elseif k == Int('/')
+        v.typing = true
+        clear_query!(v)
+        v.status = ""
     elseif k == 9 || k == K_SHIFT | 9
         # The same `tab` the browser uses to change pane: three lenses on one
         # key, and each keeps its own cursor so switching back returns to where
@@ -1806,6 +1907,7 @@ function wt_key!(v::WorktreeView, k::Int, ctrl)
             i = isempty(r.worktree) ? nothing :
                 findfirst(x -> wtkey(x.path) == wtkey(r.worktree), v.rows)
             if i !== nothing
+                clear_query!(v)
                 v.mode = :worktrees; v.sel = i; v.status = ""
             elseif isempty(r.worktree)
                 v.status = ask_worktree(v, r.repo, r.name, ctrl)

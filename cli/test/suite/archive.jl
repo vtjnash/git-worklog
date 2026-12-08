@@ -555,6 +555,63 @@ end
     @test v.mode === :worktrees && occursin("the row is gone", v.status)
 end
 
+@testset "the worktree list: / narrows every list" begin
+    # `/` is the browser's list search over the worktrees: a substring of what
+    # the row says, the item's title included, typed with every key going to
+    # it, and kept by enter or dropped by escape.
+    items = W.loaditems()
+    ctrl = W.Controller(); ctrl.running = true
+    it = W.Item(url = "https://github.com/a/a/pull/7", ref = "a#7", repo = "a/a",
+                number = 7, title = "Fix the frobnicator")
+    row(repo, name, item = nothing) =
+        W.WorktreeRow(repo, "/x/" * name, name, name, false, false, 0, 0,
+                      "", false, false, item, W.SessionRow[])
+    rows = [row("a/a", "a1"), row("a/a", "a2", it), row("b/b", "b1"), row("b/b", "b2")]
+    brows = [W.BranchRow("a/a", n, "", 0, 0, false, "", w, nothing)
+             for (n, w) in (("a2", "/x/a2"), ("x", ""))]
+    v = W.WorktreeView(items, rows, brows, :worktrees, 1, 1, 1, 1, 1, 1, "",
+                       nothing, nothing, nothing, nothing, nothing, (0.0, 0, 0),
+                       W.Session[], W.WtPlaces())
+    name() = (r = W.currow(v); r === nothing ? "+" : r.name)
+    type(s) = foreach(c -> W.handle!(v, Int(c), ctrl), s)
+    W.handle!(v, Int('j'), ctrl); W.handle!(v, Int('j'), ctrl)
+    @test name() == "b1"
+    W.handle!(v, Int('/'), ctrl)
+    @test v.typing && W.viewcursor(v, 100, 20) === nothing  # until drawn
+    # `b` is a letter of the query here, and no command.
+    type("b/")
+    @test [r.name for r in W.shown(v)] == ["b1", "b2"] && name() == "b1"
+    @test occursin("/b/", unstyled(frame(v, 100, 20))) && W.viewcursor(v, 100, 20)[1] == 20
+    # The cursor's row stopped matching: the top of what does.
+    W.handle!(v, 127, ctrl); W.handle!(v, 127, ctrl); type("frob")
+    @test [r.name for r in W.shown(v)] == ["a2"] && name() == "a2"
+    W.handle!(v, 13, ctrl)
+    @test !v.typing && occursin("/frob", unstyled(frame(v, 100, 20)))
+    # The row that makes one stays below what is left.
+    W.handle!(v, Int('j'), ctrl)
+    @test name() == "+"
+    W.handle!(v, Int('k'), ctrl)
+    # The branches are narrowed by the same query.
+    W.handle!(v, 9, ctrl); W.handle!(v, 9, ctrl)
+    @test v.mode === :branches && isempty(W.shown(v))
+    @test occursin("nothing here matches /frob", unstyled(frame(v, 100, 20)))
+    W.handle!(v, W.K_SHIFT | 9, ctrl); W.handle!(v, W.K_SHIFT | 9, ctrl)
+    # Escape takes the query away first, the cursor staying on its row, and
+    # only then the list.
+    @test W.handle!(v, 27, ctrl) === :ok
+    @test length(W.shown(v)) == 4 && name() == "a2"
+    @test W.handle!(v, 27, ctrl) === :pop
+    # Escape while typing drops it; `↵` on a branch whose worktree is hidden
+    # clears the query to go there.
+    W.handle!(v, Int('/'), ctrl); type("zz"); W.handle!(v, 27, ctrl)
+    @test !v.typing && length(W.shown(v)) == 4
+    W.handle!(v, 9, ctrl); W.handle!(v, 9, ctrl)
+    W.handle!(v, Int('/'), ctrl); type("a2"); W.handle!(v, 13, ctrl)
+    @test [r.name for r in W.shown(v)] == ["a2"]
+    W.handle!(v, 13, ctrl)
+    @test v.mode === :worktrees && name() == "a2" && isempty(W.text(v.query))
+end
+
 @testset "branches, the second lens" begin
     # Worktrees are places that exist; branches are work that exists without
     # one. Same key, same rows underneath, one `tab` apart.
