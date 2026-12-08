@@ -143,7 +143,7 @@ in your name.
 | `s` | snooze | `3d`, `2w`, `6mo`, a date. Wakes then, **or when it moves, whichever is first**; the thread then has a rule where you last looked and one over what moved while it slept |
 | `x` | file away | file it away, and back. A filed item that moves is unread again, in the `filed away` box |
 | `v` | visual · open | `v` edits the note in `$VISUAL`/`$EDITOR`. `o` opens the checkout in VS Code; under `d` or `p`, the file's diff at the cursor's line; on a commit, that commit |
-| `;` | set | a picker over the item's fields: the tracking level (`normal` ↔ `loose`, this machine only), then on GitHub the milestone, an assignee, a reviewer, the state (draft ↔ ready, close, reopen - these two ask first) and the title. Assignee and reviewer toggle, as `L` does |
+| `;` | set | a picker over the item's fields: the tracking level (`normal` ↔ `loose`, this machine only), then on GitHub the milestone, an assignee, a reviewer, close or reopen (asking first), the title, and last, on an open pull request, draft ↔ ready - each state move its own row, so closing is `;`, a digit and the answer. Assignee and reviewer toggle, as `L` does |
 | `z` `Z` | undo · redo | undo the last local action and go back to its row · redo it, until another action is taken |
 | `u` `R` | update · reload | refresh everything without leaving · reload this item. What the refresh said is in `data/refresh.log`; the status row counts its warnings, and a source that did not answer stands in the footer until it does |
 | `f` | filter | the filter pane; `c` there clears it |

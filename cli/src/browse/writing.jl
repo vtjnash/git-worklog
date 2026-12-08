@@ -1256,6 +1256,13 @@ review it, its state, its title - and are the one place a lowercase key does: th
 row, and a capital per field is three more keys the footer has no room for.
 The note says so, and `z` never offers to undo them, as it never undoes `L`.
 An adopted branch has nothing on GitHub to set, so it gets the first row alone.
+
+The state is not a field with a list under it but the moves themselves, each
+a row, so closing is `;`, a digit and the answer, with no list in between.
+Close or reopen holds the state's old place, there on everything but a merged
+pull request; the draft flip, which only an open pull request has, comes after
+the title, so it is the row that comes and goes and the title keeps its number
+- the same rule as the `off` row under `s`.
 """
 function field_action(st::BState, ctrl::Controller, it::Item, at::DateTime)
     other = it.track == "loose" ? "normal" : "loose"
@@ -1275,9 +1282,12 @@ function field_action(st::BState, ctrl::Controller, it::Item, at::DateTime)
                                 isempty(asked) ? "none" : join(asked, ", ")), :reviewer))
         end
         # A merged pull request has no state left to set.
-        it.state == "MERGED" ||
-            push!(opts, (string("state      ", it.draft ? "draft" : lowercase(it.state)), :state))
+        it.state == "OPEN"   && push!(opts, ("state      open \u2192 closed", :close))
+        it.state == "CLOSED" && push!(opts, ("state      closed \u2192 open", :reopen))
         push!(opts, (string("title      ", it.title), :title))
+        it.state == "OPEN" && it.is_pr &&
+            push!(opts, (it.draft ? "state      draft \u2192 ready for review" :
+                                    "state      open \u2192 draft", it.draft ? :ready : :draft))
     end
     push_view!(ctrl, ChooseView(string("Set on ", it.ref),
         remote ? "1 writes this machine; the rest reach GitHub, and z does not undo them" :
@@ -1287,8 +1297,8 @@ function field_action(st::BState, ctrl::Controller, it::Item, at::DateTime)
             which === :milestone ? milestone_action(st, ctrl, it) :
             which === :assignee  ? assignee_action(st, ctrl, it) :
             which === :reviewer  ? reviewer_action(st, ctrl, it) :
-            which === :state     ? state_action(st, ctrl, it) :
-                                   title_action(st, ctrl, it)
+            which === :title     ? title_action(st, ctrl, it) :
+                                   state_action(st, ctrl, it, which)
         end; numbered = true, filter = false))
 end
 
@@ -1308,45 +1318,32 @@ function set_track!(st::BState, it::Item, val::AbstractString, at::DateTime)
     string("tracking ", val)
 end
 
-"""The moves the state allows from where it is: a draft can be marked ready
-and a ready pull request made a draft, either open one closed, a closed one
-reopened. One move goes straight to it; two are a list. Closing and
-reopening ask first, the way `M` asks: `;` then a digit then `\u21b5` is the
-reflex the question exists to interrupt, and the item is somebody else's
-as often as not. The draft flip does not ask - it is reversible from the
-same row, and tells nobody but the reviewers.
+"""One move of the state, picked straight from the `;` rows: `:ready` or
+`:draft` for the draft flip, `:close` or `:reopen`. Closing and reopening ask
+first, the way `M` asks: `;` then a digit then `↵` is the reflex the question
+exists to interrupt, and the item is somebody else's as often as not. The
+draft flip does not ask - it is reversible from the same row, and tells
+nobody but the reviewers.
 """
-function state_action(st::BState, ctrl::Controller, it::Item)
-    moves = Tuple{String,Any}[]
-    if it.state == "OPEN"
-        it.is_pr && push!(moves, it.draft ? ("ready for review", :ready) : ("convert to draft", :draft))
-        push!(moves, ("close", :close))
-    elseif it.state == "CLOSED"
-        push!(moves, ("reopen", :reopen))
+function state_action(st::BState, ctrl::Controller, it::Item, which::Symbol)
+    if which === :ready || which === :draft
+        r = Events.set_draft(it.url, which === :draft)
+        isempty(r) || (st.status = r; return)
+        touch!(it.url)
+        replace_item!(st, with(it; draft = which === :draft))
+        st.status = which === :draft ? "now a draft" : "marked ready for review"
+    else
+        open = which === :reopen
+        push_view!(ctrl, ConfirmView(string(open ? "Reopen " : "Close ", it.ref, "?"),
+            [it.title, open ? "" : it.is_pr ? "Closed unmerged; M is the merge." : ""],
+            () -> begin
+                r = Events.set_open(it.url, open)
+                isempty(r) || (st.status = r; return)
+                touch!(it.url)
+                replace_item!(st, with(it; state = open ? "OPEN" : "CLOSED"))
+                st.status = string(open ? "reopened " : "closed ", it.ref)
+            end))
     end
-    isempty(moves) && (st.status = string(it.ref, " is ", lowercase(it.state)); return)
-    go(which) = begin
-        if which === :ready || which === :draft
-            r = Events.set_draft(it.url, which === :draft)
-            isempty(r) || (st.status = r; return)
-            touch!(it.url)
-            replace_item!(st, with(it; draft = which === :draft))
-            st.status = which === :draft ? "now a draft" : "marked ready for review"
-        else
-            open = which === :reopen
-            push_view!(ctrl, ConfirmView(string(open ? "Reopen " : "Close ", it.ref, "?"),
-                [it.title, open ? "" : it.is_pr ? "Closed unmerged; M is the merge." : ""],
-                () -> begin
-                    r = Events.set_open(it.url, open)
-                    isempty(r) || (st.status = r; return)
-                    touch!(it.url)
-                    replace_item!(st, with(it; state = open ? "OPEN" : "CLOSED"))
-                    st.status = string(open ? "reopened " : "closed ", it.ref)
-                end))
-        end
-    end
-    length(moves) == 1 ? go(moves[1][2]) :
-        push_view!(ctrl, ChooseView(string("State \u00b7 ", it.ref), it.title, moves, go))
 end
 
 """The title, in a line with the current one in it."""

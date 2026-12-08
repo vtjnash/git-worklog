@@ -219,10 +219,14 @@ end
         W.handle!(st, Int(';'), ctrl)
         ch = last(ctrl.stack)
         @test ch isa W.ChooseView && ch.numbered
+        # The state is its moves, each a row: close or reopen where the state
+        # row was, and the draft flip after the title, so the title keeps its
+        # number whatever the state.
         @test [o[2] for o in ch.options] ==
             vcat([:track, :milestone, :assignee], it.is_pr ? [:reviewer] : [],
-                 it.state == "MERGED" ? [] : [:state], [:title])
-        @test occursin(string("title      ", it.title), ch.options[end][1])
+                 it.state == "OPEN" ? [:close] : it.state == "CLOSED" ? [:reopen] : [],
+                 [:title], it.state == "OPEN" && it.is_pr ? [it.draft ? :ready : :draft] : [])
+        @test any(o -> occursin(string("title      ", it.title), o[1]), ch.options)
         @test occursin(string("track      ", it.track), ch.options[1][1])
         @test occursin("GitHub", ch.note) && occursin("z does not undo", ch.note)
         pop!(ctrl.stack)
@@ -293,18 +297,19 @@ end
         st.status = ""
         tv.onsubmit(it.title)
         @test st.status == ""
-        # The state offers the moves from where it is - on whichever rows
-        # have them, since the one under the cursor here is merged and has
-        # none. Closing and reopening ask first, and the question's y is the
-        # write; the draft flip does not ask.
+        # Each state row is the move itself. Closing and reopening ask first,
+        # straight from the row, and the question's y is the write; the
+        # draft flip does not ask. An open pull request has both, the flip
+        # after the title so the title's number holds.
         op = findfirst(x -> x.state == "OPEN" && x.is_pr && !W.islocal(x), st.items)
         if op !== nothing
             pr = st.items[op]
-            W.state_action(st, ctrl, pr)
-            sv = pop!(ctrl.stack)
-            @test sv isa W.ChooseView
-            @test [o[2] for o in sv.options] == [pr.draft ? :ready : :draft, :close]
-            sv.onpick(:close)
+            W.select_item!(st, pr)
+            W.handle!(st, Int(';'), ctrl)
+            pc = pop!(ctrl.stack)
+            @test [o[2] for o in pc.options][5:end] == [:close, :title, pr.draft ? :ready : :draft]
+            @test occursin(pr.draft ? "draft \u2192 ready" : "open \u2192 draft", pc.options[end][1])
+            pc.onpick(:close)
             cv = pop!(ctrl.stack)
             @test cv isa W.ConfirmView && startswith(cv.title, string("Close ", pr.ref))
             @test pr.title in split(cv.note, '\n') && any(occursin("unmerged", n) for n in split(cv.note, '\n'))
@@ -312,16 +317,13 @@ end
         oi = findfirst(x -> x.state == "OPEN" && !x.is_pr, st.items)
         if oi !== nothing
             is = st.items[oi]
-            W.state_action(st, ctrl, is)     # one move goes straight to the question
+            W.state_action(st, ctrl, is, :close)
             cv = pop!(ctrl.stack)
             @test cv isa W.ConfirmView && startswith(cv.title, string("Close ", is.ref))
         end
-        W.state_action(st, ctrl, W.with(it; state = "CLOSED"))
+        W.state_action(st, ctrl, W.with(it; state = "CLOSED"), :reopen)
         cv = pop!(ctrl.stack)
         @test cv isa W.ConfirmView && startswith(cv.title, string("Reopen ", it.ref))
-        st.status = ""
-        W.state_action(st, ctrl, W.with(it; state = "MERGED"))
-        @test length(ctrl.stack) == 1 && occursin("is merged", st.status)
         @test isempty(st.undos)
     finally
         W.LOCAL[] = keept
