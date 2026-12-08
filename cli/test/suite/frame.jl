@@ -1025,8 +1025,8 @@ end
     function edge(h)
         lines = unstyled.(split(ansi(W.render_frame(st, 160, h)), "\n"))
         L = W.layout(st, 160, h)
-        # The rows of it that show: the metadata pane may be over its foot.
-        [collect(lines[y])[L.lx + L.lw - 1] for y in (L.ly + 1):(L.ly + L.lvh)]
+        # All of it, even where the metadata pane is over the list's foot.
+        [collect(lines[y])[L.lx + L.lw - 1] for y in (L.ly + 1):(L.ly + L.lh - 2)]
     end
     # A short screen: the list is longer than its box, and the thumb is at
     # the top with the list, a share of the border, the rest of it the border.
@@ -1557,7 +1557,7 @@ end
     # `j`, and its window and its scroll bar's thumb with it.
     st = mkstate()
     (w, h) = (160, 50)
-    lens = [length(W.meta_lines(st, it, W.leftw(w) - 4)) for it in st.items]
+    lens = [length(W.meta_lines(st, it, W.metaw(w))) for it in st.items]
     cap = W.layout(w, h, 0).lh + W.layout(w, h, 0).mh
     cap = cap ÷ 2 - 2
     short = argmin(lens)
@@ -1590,10 +1590,21 @@ end
     @test occursin(st.items[tall].ref, f[L.ly + at])
     @test W.hitpane(L, 3, L.my + 1)[1] === :meta
     @test W.hitpane(L, 3, L.my) === nothing       # its border is not a list row
+    # A column short of the list, whose border shows beside it to its corner,
+    # and blank under that.
+    @test L.mw == L.lw - 1
+    mr = TermInput.boxstyle().mid.right
+    edge = [collect(unstyled(f[y]))[L.lw] for y in L.my:(L.my + L.mh - 1)]
+    inlist = L.ly + L.lh - L.my                   # rows of it beside the list
+    @test all(in((mr, W.TermIFrame.thumbglyph(mr))), edge[1:inlist-1])
+    @test edge[inlist] == TermInput.boxstyle().bottom.right
+    @test all(==(' '), edge[inlist+1:end])
+    @test W.hitpane(L, L.lw, L.my + 1) === nothing   # the list's border, not a row
     # Off it, the pane goes back to its slot and the list is where it was.
     top = st.top
     st.sel = short; frame(st, w, h)
     @test W.layout(st, w, h).lh == L.lh && W.layout(st, w, h).lvh == L.lh - 2
+    @test W.layout(st, w, h).mw == L.lw
     @test st.top == top
     # A new size forgets the hold: the lines wrap to the width, the bound is
     # the height.

@@ -368,6 +368,7 @@ end
     @test over.lh == L.lh && over.mh == wide.mh
     @test over.my + over.mh == L.my + L.mh
     @test over.lvh == L.lh - 2 - (over.mh - L.mh)
+    @test over.mw == L.lw - 1 && L.mw == L.lw     # a column short, over it
     # Stacked, it is dropped rather than squeezing what is being read.
     @test W.layout(80, 14).mh == 0
 end

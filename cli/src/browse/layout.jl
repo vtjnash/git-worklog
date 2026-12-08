@@ -40,6 +40,11 @@ end
 
 leftw(w::Int) = panewidths(w)[2]
 
+"""What the metadata pane's lines are wrapped to: its inner width while it is
+drawn over the list, a column short of the list's, which is the narrower of
+the two widths it is drawn at (`layout`)."""
+metaw(w::Int) = leftw(w) - 5
+
 """
     layout(w, h, nmeta, hold = nmeta) -> NamedTuple
     layout(st, w, h)
@@ -66,6 +71,11 @@ how many of the list's rows that leaves showing, which is what the list keeps
 its cursor within; the box is `lh` all the same, so its window and its scroll
 bar stay where they were. Never so far up that fewer than three show, as the
 pane never took more than that from the list when it was sized to each item.
+And a column short of the list's while it is over it, `mw`: the list's right
+border goes on showing beside it, and the scroll bar on it, so where the list
+is stays on screen while what is in it is covered. Its lines are wrapped to
+that narrower width always (`metaw`), so they are the same lines either way
+and how many there are does not depend on where they are drawn.
 """
 function layout(w::Int, h::Int, nmeta::Int = 0, hold::Int = nmeta)
     side, lw, rw = panewidths(w)
@@ -87,11 +97,12 @@ function layout(w::Int, h::Int, nmeta::Int = 0, hold::Int = nmeta)
         rh = rest - slot
     end
     mh = slot == 0 ? 0 : clamp(nmeta + 2, slot, max(slot, slot + lh - 5))
+    mw = mh > slot ? lw - 1 : lw
     (side = side,
      lw = lw, lh = lh, lx = 1, ly = 2, lvh = lh - 2 - (mh - slot),
-     mw = lw, mh = mh, mx = 1, my = 2 + lh + slot - mh,
+     mw = mw, mh = mh, mx = 1, my = 2 + lh + slot - mh,
      rw = rw, rh = rh, rx = side ? lw + 1 : 1, ry = side ? 2 : 2 + lh + slot,
-     liw = lw - 4, miw = lw - 4, riw = rw - 4,   # inner: 1 border + 1 pad a side
+     liw = lw - 4, miw = mw - 4, riw = rw - 4,   # inner: 1 border + 1 pad a side
      page = max(1, rh - 3), lpage = max(1, lh - 3 - (mh - slot)))
 end
 

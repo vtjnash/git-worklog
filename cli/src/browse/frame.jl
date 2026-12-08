@@ -425,7 +425,7 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
     it = st.sel == 0 ? nothing : st.items[st.sel]
     # The pane sizes to its content, so it is rendered before the heights are
     # settled; only its width is known this early, and only its width is needed.
-    mlines = meta_lines(st, it, leftw(w) - 4, at)
+    mlines = meta_lines(st, it, metaw(w), at)
     meta_hold!(st, length(mlines), w, h)
     st.nmeta = length(mlines)
     L = layout(st, w, h)
@@ -540,12 +540,12 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
         # The cursor is kept in the rows the metadata pane leaves showing,
         # and the box is drawn whole from the same top: the rows under the
         # pane are there, covered, so when the pane goes back down the list
-        # is where it was. The thumb is over the rows that show, since one
-        # over the whole box sat under the pane at the end of the list.
+        # is where it was, and its border goes on showing beside the pane
+        # with the thumb on it, as if nothing were over it.
         _, st.top = window(lrows, something(findfirst(==(st.sel), st.listmap), 1),
                            st.top, L.lvh)
         lvis = lrows[st.top:min(end, st.top + lh - 3)]
-        lthumb = panethumb(st.top, L.lvh, length(lrows))
+        lthumb = panethumb(st.top, lh - 2, length(lrows))
         ltitle = string(st.title, " ", st.sel, "/", length(st.items))
     end
 
@@ -553,12 +553,22 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
                     focused = st.focus === :list, thumb = lthumb)
     # Its box ends where its slot does, and a box taller than the slot is
     # laid over the foot of the list's - its bottom border and the rows above
-    # it - rather than the list being cut short for it.
+    # it - rather than the list being cut short for it. A column short of it,
+    # with the list's own right border beside it and the slot's blank under
+    # that, so the list reads as behind it and its scroll bar is not covered.
     if L.mh > 0
-        resize!(left, L.my - L.ly)
-        append!(left, footer!(bordered(first(mlines, L.mh - 2), lw, L.mh,
-                                       it === nothing ? "meta" : string("meta  ", it.ref);
-                                       focused = false), meta_stamp(st, it, at)))
+        mbox = footer!(bordered(first(mlines, L.mh - 2), L.mw, L.mh,
+                                it === nothing ? "meta" : string("meta  ", it.ref);
+                                focused = false), meta_stamp(st, it, at))
+        keep = L.my - L.ly
+        if L.mw < lw
+            for k in eachindex(mbox)
+                y = keep + k
+                mbox[k] = rowcat(mbox[k], y <= lh ? rowtail(left[y], 1) : row(" "))
+            end
+        end
+        resize!(left, keep)
+        append!(left, mbox)
     end
     right = detail_pane(st, it, rw, rh, st.focus === :detail, at)
 
