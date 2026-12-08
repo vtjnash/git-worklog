@@ -242,7 +242,9 @@ or wider, with `tab` between them.
   opens `$EDITOR`.
 - `M`'s composer cycles the merge operation with `^x` - the bold word on its
   note, with a `don't squash` label as a red warning beside it - and asks
-  once before it sends.
+  once before it sends. The line under it says whose name and email the
+  commit will carry, as GitHub last wrote them for that person on the
+  branch; an email it only guessed at says `probably`.
 - `⌥q` in `M`'s composer rewraps the message at 72 columns: the prose and
   list items are filled, and the headline, the trailers, and anything
   indented or fenced are left as they are. Comments don't get it, because

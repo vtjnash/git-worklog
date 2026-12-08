@@ -855,6 +855,49 @@ end
     @test W.text(cv) == "short\nlines"
 end
 
+@testset "the merge composer says whose name goes on the commit" begin
+    # No field of the API says. GitHub uses the account's primary email, which
+    # is readable for nobody else, so the answer is the last commit GitHub
+    # itself wrote for them on the branch - and anything else is a guess.
+    url = "https://github.com/o/r/pull/9"
+    ms = W.Events.merge_info(id = "PR_9", methods = ["SQUASH", "MERGE", "REBASE"],
+                             author = ("opener", "U_a", "Open Er"), viewer = ("me", "U_v", ""))
+    node(name, email, by) = Dict("author" => Dict("name" => name, "email" => email),
+                                 "committer" => Dict("email" => by))
+    commit(name, email, login) = Dict("commit" => Dict("author" => Dict(
+        "name" => name, "email" => email, "user" => Dict("login" => login))))
+    cached(a, v) = W.cache_put(string("mergeauthors:", url), Dict("resource" => Dict(
+        "commits" => Dict("nodes" => [commit("op", "op@laptop", "opener"),
+                                      commit("op", "op@laptop", "opener"),
+                                      commit("Co", "co@x", "co")]),
+        "baseRef" => Dict("target" => Dict("a" => Dict("nodes" => a),
+                                           "v" => Dict("nodes" => v))))))
+    cached([node("op", "op@laptop", "op@laptop"), node("Open Er", "primary@x", "noreply@github.com")],
+           [])
+    au = W.Events.merge_authors(url, ms)
+    # A squash is the opener's, by GitHub's last choice for them and not by the
+    # email their own commits carry; the name is their profile's.
+    @test W.merge_author_line(au, "SQUASH") == "author: Open Er <primary@x>"
+    # A merge commit is whoever merges it. Nothing to go on is a name with no
+    # email - the login, without a profile name - and not an invented one.
+    @test W.merge_author_line(au, "MERGE") == "author: me"
+    # A rebase keeps every commit's own, each once.
+    @test W.merge_author_line(au, "REBASE") == "authors, as committed: op <op@laptop>, Co <co@x>"
+    # Their own pushes and no commit by GitHub: an email of theirs, said as a guess.
+    cached([node("op", "op@laptop", "op@laptop")], [node("Me", "me@desk", "me@desk")])
+    au = W.Events.merge_authors(url, ms)
+    @test W.merge_author_line(au, "SQUASH") == "author: Open Er, probably <op@laptop>"
+    @test W.merge_author_line(au, "MERGE") == "author: me, probably <me@desk>"
+    # It is the composer's second note line, rewritten with the operation.
+    note = W.merge_head(ms, "SQUASH", String[], au)
+    @test occursin("squash and merge", note) && occursin("\nauthor: Open Er", note)
+    @test occursin("\nauthor: me, probably", W.merge_head(ms, "MERGE", String[], au))
+    # A merge state without the people in it - a cache entry from before they
+    # were asked for - asks nothing, and says nothing.
+    @test isempty(W.Events.merge_authors(url, W.Events.merge_info(id = "PR_9")))
+    @test !occursin('\n', W.merge_head(ms, "SQUASH"))
+end
+
 @testset "a commit message is one thing to write and two to send" begin
     # GitHub stores a headline and a body; git has always taken both from one
     # text split at the first blank line, which is what anybody actually writes.

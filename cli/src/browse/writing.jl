@@ -687,7 +687,8 @@ function merge_compose(st::BState, ctrl::Controller, it::Item, ms,
               st.status = "copied the message · merge it via its stack on GitHub";
               nothing) :
         b -> merge_confirm(st, ctrl, it, ms, cur[], b)
-    ev = EditorView(string("Merge ", it.ref), merge_head(ms, cur[], it.labels), send;
+    au = merge_who(it, ms)
+    ev = EditorView(string("Merge ", it.ref), merge_head(ms, cur[], it.labels, au), send;
                     initial = text === nothing ? merge_message(ms, cur[]) : String(text),
                     # A rebase writes no message, so there is nothing for `^s`
                     # to refuse to send. Everything else needs its headline.
@@ -696,7 +697,7 @@ function merge_compose(st::BState, ctrl::Controller, it::Item, ms,
                     # editor is told so: vim picks `gitcommit` by basename.
                     filename = "MERGE_MSG", reflow = true,
                     cycle = length(ms.methods) == 1 ? nothing :
-                            (v, dir) -> merge_cycle!(v, ctrl, ms, cur, dir, it.labels))
+                            (v, dir) -> merge_cycle!(v, ctrl, ms, cur, dir, it.labels, au))
     push_beside!(ctrl, st, ev)
 end
 
@@ -718,8 +719,15 @@ changes and `^s` acts on, so it is bold, and it is the only word that is - the
 hint after `^x:` is where the next press goes, not where this one is. A
 `don't squash` label is the item's own warning, `merge_squash_warning`, and
 sits after the operation it is about.
+
+Under it, who the commit will say wrote it, which changes with the operation
+and so is rewritten with it: `merge_author_line`.
 """
-merge_head(ms, method::AbstractString, labels::AbstractVector = String[]) =
+merge_head(ms, method::AbstractString, labels::AbstractVector = String[],
+           au = Dict{String,Vector{Events.MergeAuthor}}()) =
+    TermInput.notetext([merge_line(ms, method, labels), merge_author_line(au, method)])
+
+merge_line(ms, method::AbstractString, labels::AbstractVector) =
     rowcat(ms.stack ? string(merge_note(ms), ": ^s copies this to paste there · ") : "",
            faced(Events.merge_label(method), THEME.bold),
            merge_squash_warning(method, labels),
@@ -728,6 +736,35 @@ merge_head(ms, method::AbstractString, labels::AbstractVector = String[]) =
            method == "REBASE" ? " · no message to write" : "",
            length(ms.methods) == 1 ? "" :
            string(" · ^x: ", Events.merge_label(nextmethod(ms, method, 1))))
+
+"""Who the commit will say wrote it, as `Events.merge_authors` found out, or
+`nothing` - an empty row - where it could not: a merge is not held up by not
+knowing whose name goes on it, and asking is not worth a refusal of its own."""
+merge_who(it::Item, ms) =
+    try
+        Events.merge_authors(it.url, ms)
+    catch e
+        e isa InterruptException && rethrow()
+        Dict{String,Vector{Events.MergeAuthor}}()
+    end
+
+"""`author: Name <email>`, for the operation about to happen.
+
+A rebase writes no commit of its own, so its line is the authors the commits
+already have. An email that is only a guess says so - `probably` - because the
+one GitHub will use is the account's primary, and a guess at it is not it;
+and one that is not known at all is left off rather than invented.
+"""
+function merge_author_line(au, method::AbstractString)
+    as = get(au, method, Events.MergeAuthor[])
+    isempty(as) && return ""
+    one(a) = isempty(a.email) ? a.name :
+             string(a.name, a.sure ? " <" : ", probably <", a.email, ">")
+    method == "REBASE" || return string("author: ", one(as[1]))
+    string(length(as) == 1 ? "author" : "authors", ", as committed: ",
+           join(one.(first(as, 2)), ", "),
+           length(as) > 2 ? string(" and ", length(as) - 2, " more") : "")
+end
 
 """Is one of `labels` the author asking that the commits be kept as they are?
 
@@ -784,7 +821,8 @@ One direction, because one key is one direction. Three operations is at most two
 presses to any of them, and the two repos this is used on daily allow two.
 """
 function merge_cycle!(v::EditorView, ctrl::Controller, ms, cur::Ref{String}, dir::Int,
-                      labels::AbstractVector = String[])
+                      labels::AbstractVector = String[],
+                      au = Dict{String,Vector{Events.MergeAuthor}}())
     nxt = nextmethod(ms, cur[], dir)
     swap = () -> begin
         settext!(v.buf, merge_message(ms, nxt))
@@ -794,7 +832,7 @@ function merge_cycle!(v::EditorView, ctrl::Controller, ms, cur::Ref{String}, dir
         # that says which merge `^s` sends, so leaving it behind would leave the
         # composer telling the truth about the message and lying about the
         # operation.
-        v.note = merge_head(ms, nxt, labels)
+        v.note = merge_head(ms, nxt, labels, au)
         v.status = string("now: ", Events.merge_label(nxt))
     end
     if strip(text(v)) == strip(merge_message(ms, cur[]))
@@ -823,6 +861,7 @@ function merge_confirm(st::BState, ctrl::Controller, it::Item, ms,
         [rowcat(faced(Events.merge_label(method), THEME.bold),
                 merge_squash_warning(method, it.labels), " · ", merge_lands(ms, method)),
          merge_note(ms),
+         merge_author_line(merge_who(it, ms), method),
          method == "REBASE" ? "the commits are replayed as they were written" :
                               # The headline only. The body was on the screen
                               # this one replaced, and repeating it would be a

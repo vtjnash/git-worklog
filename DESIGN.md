@@ -1165,6 +1165,16 @@ Do not simplify any of these away.
     reload (`refresh_all!`). Two windows launched together take one lock
     for it, `refresh.pid`: `put_fetched!` writes the file whole, and a
     second poll over the first would carry its cursors back.
+- **Who a merge's commit is by is in no field of the API.** A squash is
+  the opener's, a merge commit the merger's, a rebase each commit's own;
+  the name is the profile's, and the email the account's *primary* one -
+  not its public one (`hello@f4rel.dev` public, squashed as
+  `farelalfarizi89@gmail.com`, julia#65524), not the commits' (`Keno
+  <Keno@users.noreply…>` on every commit, squashed as `keno@juliacomputing.com`,
+  #65493) - or its noreply address when it is private. Nobody's primary is
+  readable but your own. The last commit GitHub committed for them on the
+  base branch (`noreply@github.com`) carries the one it chose, so
+  `merge_authors` reads that, and calls anything else a guess.
 
 ### Julia's Markdown
 
