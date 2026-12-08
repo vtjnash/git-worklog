@@ -50,7 +50,7 @@ const HELP = Union{String,Tuple{String,String}}[
     (";", "set a field: the tracking level (this machine); the milestone, an assignee, a reviewer, the state, the title (GitHub)"),
     ("z  Z", "undo the last local action · redo it, until the next action"),
     ("u  R  I", "refresh everything in the background · reload this item · import an item by url; it lands unread"),
-    ("t  T  \"", "a shell · an agent on the item's worktree · the worktree list; h there goes to a row's item"),
+    ("t  T  \"", "a shell · an agent on the item's worktree · the worktree list, on the row it was left on; h there goes to a row's item, n N to the next or last repo, ` ~ back and forward"),
     "",
     "reaching GitHub",
     ("C", "comment; on a selection in a diff, a review comment on that range"),

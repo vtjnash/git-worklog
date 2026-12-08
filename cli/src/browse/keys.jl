@@ -512,6 +512,10 @@ function handle_key!(st::BState, k::Int, ctrl::Controller, at::DateTime = utcnow
                                         source = () -> st.all,
                                         wake = ctrl,
                                         onitem = x -> select_item!(st, x),
+                                        # On the row it was left on, which a
+                                        # pane opened from it and closed again
+                                        # comes back to.
+                                        places = st.wtplaces,
                                         onadopt = (repo, br, take) ->
                                             take ? adopt!(st, repo, br, at) :
                                                    unadopt!(st, repo, br, at)))

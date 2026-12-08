@@ -1025,6 +1025,8 @@ mutable struct WorktreeView <: View
     listed::Vector{Session}         # the sessions the rows were built from;
                                     # a wake that lists them differently
                                     # rebuilds the rows
+    places::WtPlaces                # where it was: the browser's, so the
+                                    # next `"` opens there (`remember!`)
 end
 
 tell!(v::WorktreeView, s::AbstractString) = (v.status = String(s); true)
@@ -1037,13 +1039,24 @@ one whose last column arrives a moment late - so the first pass skips it and a
 background pass fills it in.
 """
 function worktree_view(items::Vector{Item}; wake = nothing, onitem = nothing,
-                       onadopt = nothing, source = nothing)
+                       onadopt = nothing, source = nothing, places::WtPlaces = WtPlaces())
     sessions = session_list()
     rows, brows = place_rows(items; withdirty = false, sessions)
     v = WorktreeView(items, rows, brows, :worktrees, 1, 1, 1, 1, 1, 1,
                      isempty(rows) ? "no worktrees — none of the registered repos is here" : "",
-                     nothing, wake, onitem, onadopt, source, (0.0, 0, 0), sessions)
+                     nothing, wake, onitem, onadopt, source, (0.0, 0, 0), sessions, places)
+    restore!(v)
     dirty_pass!(v)
+    v
+end
+
+"""On the list and the rows the last `"` was left on, each found again by what
+it is (`seek!`); a row that is gone since leaves its list's cursor at the top."""
+function restore!(v::WorktreeView)
+    v.mode = v.places.mode
+    for (m, key) in v.places.at
+        seek!(v, m, key)
+    end
     v
 end
 
@@ -1056,11 +1069,18 @@ caller has one ([`onwake!`](@ref)); listed here otherwise.
 """
 function worktree_reload!(v::WorktreeView; sessions::Vector{Session} = session_list())
     v.source === nothing || (v.items = v.source()::Vector{Item})
+    # Each cursor stays on its row, found again by what it is: a worktree made
+    # or a session started moves every index under it. Where the row has gone,
+    # the cursor stays at the index, the row below it come up.
+    was = Dict(m => keyat(v, m) for m in WT_MODES)
     v.rows, v.brows = place_rows(v.items; withdirty = false, sessions)
     v.listed = sessions
     v.sel = clamp(v.sel, 1, length(v.rows) + 1)       # the row that adds one
     v.bsel = clamp(v.bsel, 1, max(1, length(v.brows)))
     v.asel = clamp(v.asel, 1, max(1, count(isactive, v.rows)))
+    for m in WT_MODES
+        seek!(v, m, was[m])
+    end
     dirty_pass!(v)
     true
 end
@@ -1192,8 +1212,8 @@ isactive(r::WorktreeRow) = any(s -> s.kind === :shell || s.kind === :agent, r.se
 something running in them, or the branches. `active` is the first filtered by
 `isactive`, so it is the same rows drawn the same way, and a key does on one
 there what it does on it in the whole list."""
-shown(v) = v.mode === :branches ? v.brows :
-           v.mode === :active ? filter(isactive, v.rows) : v.rows
+shown(v, m::Symbol = v.mode) = m === :branches ? v.brows :
+                               m === :active ? filter(isactive, v.rows) : v.rows
 
 """How many rows the cursor can be on: `shown`, and in the whole worktree list
 one more - the row at the bottom that makes a new one, the way the import row
@@ -1203,13 +1223,99 @@ nshown(v) = length(shown(v)) + (v.mode === :worktrees)
 "Is the cursor on the row that makes a new worktree?"
 onnew(v) = v.mode === :worktrees && v.sel == length(v.rows) + 1
 
-"The cursor and the scroll of the mode showing - each mode keeps its own."
-cursor(v) = v.mode === :branches ? (v.bsel, v.btop) :
-            v.mode === :active ? (v.asel, v.atop) : (v.sel, v.top)
-function setcursor!(v, sel::Int, top::Int = cursor(v)[2])
-    v.mode === :branches ? (v.bsel = sel; v.btop = top) :
-    v.mode === :active ? (v.asel = sel; v.atop = top) : (v.sel = sel; v.top = top)
+"The cursor and the scroll of the mode showing, or of `m` - each mode keeps its own."
+cursor(v, m::Symbol = v.mode) = m === :branches ? (v.bsel, v.btop) :
+                                m === :active ? (v.asel, v.atop) : (v.sel, v.top)
+function setcursor!(v, sel::Int, top::Int = cursor(v)[2]; mode::Symbol = v.mode)
+    mode === :branches ? (v.bsel = sel; v.btop = top) :
+    mode === :active ? (v.asel = sel; v.atop = top) : (v.sel = sel; v.top = top)
     sel
+end
+
+"""What a row is, as something that outlives the survey it came from: a
+worktree's path, a branch's `repo:name` - `:` being the one character git
+refuses in a branch name - and `""` for the row that makes a worktree."""
+spotkey(r::WorktreeRow) = r.path
+spotkey(r::BranchRow) = string(r.repo, ":", r.name)
+spotkey(::Nothing) = ""
+
+"The row the cursor of the list `m` is on, as `spotkey` has it."
+function keyat(v, m::Symbol)
+    rs = shown(v, m)
+    i = cursor(v, m)[1]
+    m === :worktrees && i > length(rs) && return ""
+    isempty(rs) ? "" : spotkey(rs[clamp(i, 1, length(rs))])
+end
+
+"The list showing and the row in it, as a spot for `\``."
+wt_spot(v) = WtSpot(v.mode, keyat(v, v.mode))
+
+"""Put the cursor of the list `m` on the row `key`, and say whether it is there
+to be put on: a cursor that cannot be is left where it is."""
+function seek!(v, m::Symbol, key::AbstractString)
+    rs = shown(v, m)
+    i = m === :worktrees && isempty(key) ? length(rs) + 1 :
+        findfirst(r -> spotkey(r) == key, rs)
+    i === nothing && return false
+    setcursor!(v, i, cursor(v, m)[2]; mode = m)
+    true
+end
+
+"""Write where the view is into what the browser keeps for the next `"`: the
+list showing and the row each list is on. After every key and click, so
+whatever leaves - `h`, `q`, a pane opened in its place - leaves it said."""
+function remember!(v)
+    v.places.mode = v.mode
+    for m in WT_MODES
+        v.places.at[m] = keyat(v, m)
+    end
+    v
+end
+
+"""Keep the spot `from` on `\``'s stack, as a move away from it is made - by a
+jump, or to another list - and fork `~`'s road off it. Not when the move went
+nowhere: `n` on the last repo is no place."""
+function keep_spot!(v, from::WtSpot)
+    from == wt_spot(v) && return false
+    push!(v.places.back, from)
+    length(v.places.back) > HISTORY_MAX && popfirst!(v.places.back)
+    empty!(v.places.fwd)
+    true
+end
+
+"""`n` (`dir = 1`) or `N` (`-1`): the first row of the next repo, or of this
+one and then the one before - a group's head, the way `n` goes through the
+filter list's. The worktrees are sorted by repo, so a repo is a run of rows;
+the branches are by date across every repo, so there a run is shorter, and the
+next one is the next row in any other. Answers the status: the repo arrived
+in, which the rows themselves only say where they have no item."""
+function jump_repo!(v, dir::Int)
+    rs = shown(v)
+    isempty(rs) && return ""
+    i = clamp(cursor(v)[1], 1, length(rs) + 1)
+    heads = [j for j in eachindex(rs) if j == 1 || rs[j].repo != rs[j - 1].repo]
+    to = dir > 0 ? findfirst(>(i), heads) : findlast(<(i), heads)
+    to === nothing && return dir > 0 ? "no repo below this one" : "no repo above this one"
+    setcursor!(v, heads[to])
+    repo = rs[heads[to]].repo
+    isempty(repo) ? "the worktrees that are gone" : repo
+end
+
+"""`\`` (`dir = -1`) or `~` (`+1`): one spot back or forward through where the
+list has been, the one left going onto the other stack - the browser's
+`step_place!`, over this list's spots. A row that is gone since leaves the
+cursor in the list it was in, and says so."""
+function step_wt!(v, dir::Int)
+    from, to = dir < 0 ? (v.places.back, v.places.fwd) : (v.places.fwd, v.places.back)
+    isempty(from) && return dir < 0 ? "nowhere to go back to" : "nowhere to go forward to"
+    push!(to, wt_spot(v))
+    s = pop!(from)
+    v.mode = s.mode
+    word = dir < 0 ? "back to " : "forward to "
+    seek!(v, s.mode, s.key) || return string(word, s.mode, "; the row is gone")
+    r = currow(v)
+    string(word, r isa WorktreeRow ? r.name : r isa BranchRow ? r.name : "the new worktree row",
+           " in ", s.mode)
 end
 
 "The order `tab` goes through the modes; shift-tab goes back through it."
@@ -1356,10 +1462,12 @@ function render(v::WorktreeView, w::Int, h::Int)
         v.mode === :active ? "nothing running — t or T on a worktree starts something" :
                              "no worktrees — register a repo with e, t or T on an item",
         THEME.dim))
-    keys = branches ? "↵ its worktree, or make one · h item · a adopt · tab worktrees · r refresh · q back" :
-           onnew(v) ? "↵ make a worktree, for a branch that is here or a new one · tab active · q back" :
+    # The keys this list had first lead, so a narrow footer cuts the newer.
+    keys = branches ? "↵ its worktree, or make one · h item · a adopt · tab worktrees · r refresh · q back · n/N repo · ` ~ back, forward" :
+           onnew(v) ? "↵ make a worktree, for a branch that is here or a new one · tab active · q back · N repo" :
                       string("↵/t shell · T agent · h item · a adopt · K kill · tab ",
-                             v.mode === :active ? "branches" : "active", " · r refresh · q back")
+                             v.mode === :active ? "branches" : "active",
+                             " · r refresh · q back · n/N repo · ` ~ back, forward")
     rows = vcat(bordered(body, w, h - 2, String(v.mode)),
                 Styled[faced(rowfit(list_legend(branches), w), THEME.dim),
                        faced(rowfit(isempty(v.status) ? keys : v.status, w), THEME.dim)])
@@ -1373,7 +1481,7 @@ function onmouse!(v::WorktreeView, ev::MouseEvent, ctrl::Controller, at::Float64
     h, w = displaysize(ctrl.term)
     n = nshown(v)
     to = listmove(ev.kind, cursor(v)[1], n)
-    to === nothing || (setcursor!(v, to); return :ok)
+    to === nothing || (setcursor!(v, to); remember!(v); return :ok)
     ev.kind === :press || return :ok
     dbl = doubled(v.lastclick, ev, at)
     v.lastclick = (at, ev.x, ev.y)
@@ -1391,6 +1499,7 @@ function onmouse!(v::WorktreeView, ev::MouseEvent, ctrl::Controller, at::Float64
     end
     i in win || return :ok
     setcursor!(v, i)
+    remember!(v)
     dbl ? handle!(v, 13, ctrl) : :ok
 end
 
@@ -1612,11 +1721,15 @@ function make_worktree!(v::WorktreeView, repo::AbstractString, branch::AbstractS
                      note = oneline(first(sprint(showerror, e), 200)))
         return ""
     end
+    from = wt_spot(v)
     worktree_reload!(v)
     i = findfirst(x -> wtkey(x.path) == wtkey(dest), v.rows)
     i === nothing && return string("made ", dest, ", which is not in the list yet · r re-reads")
     v.mode = :worktrees
     v.sel = i
+    # A jump, from wherever the prompt was asked: kept, as `n`'s are.
+    keep_spot!(v, from)
+    remember!(v)
     string("made ", dest, " · t opens a shell here")
 end
 
@@ -1636,8 +1749,24 @@ function goto_item(v::WorktreeView, it::Union{Nothing,Item})
     :ok
 end
 
+"""A key, and then the two things every key leaves behind whatever it did:
+`\``'s stack kept, when it was a jump or went to another list - `n`, `N`,
+`tab`, `↵` on a branch going to its worktree; never `j` and `k`, which are
+looking around a place rather than leaving it - and the spot written down for
+the next `"` (`remember!`), `h` and `q` and a pane opened in its place
+included, which all leave by the `return` that skips whatever comes after it
+in `wt_key!`."""
 function handle!(v::WorktreeView, k::Int, ctrl)
     k = unmodified(k)
+    from = wt_spot(v)
+    out = wt_key!(v, k, ctrl)
+    k in (Int('`'), Int('~')) ||
+        ((k in (Int('n'), Int('N')) || v.mode !== from.mode) && keep_spot!(v, from))
+    remember!(v)
+    out
+end
+
+function wt_key!(v::WorktreeView, k::Int, ctrl)
     n = nshown(v)
     # A page is the rows the last frame had room for: rows here are of
     # several lines, so the box's height is not a count of them.
@@ -1655,6 +1784,10 @@ function handle!(v::WorktreeView, k::Int, ctrl)
         v.mode = WT_MODES[mod1(i + (k == 9 ? 1 : -1), length(WT_MODES))]
         v.status = ""
     elseif to !== nothing; setcursor!(v, to)
+    elseif k == Int('n') || k == Int('N')
+        v.status = jump_repo!(v, k == Int('n') ? 1 : -1)
+    elseif k == Int('`') || k == Int('~')
+        v.status = step_wt!(v, k == Int('`') ? -1 : 1)
     elseif k == Int('r')
         worktree_reload!(v)
         v.status = ""

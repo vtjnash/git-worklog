@@ -711,6 +711,19 @@ took out of the unread list - brings it as the guest. It replaced `prev`, one
 slot of filters that `` ` `` swapped with the current ones (2026-09-24), which
 could go back to a list but not to the item you were reading in it.
 
+**`"` opens where it was left, and walks its own road.** The browser holds
+its `WtPlaces`: the list showing, the row each list was on, and a `` ` ``/`~`
+pair of stacks of `WtSpot`s, a row by what it is (`spotkey`: a path, a
+branch's `repo:name`) and never by index, since every open and every reload
+surveys afresh and a worktree made since moves every index under it -
+reloads, too, keep each cursor on its row by that key. Written after every
+key and click (`remember!`), so `↵` into a pane, `^]q` out of it and `"`
+again is one move back to the row. What is kept is the browser's rule less
+the dwell, which this list has no clock for: the list `tab` left, and the
+row a jump left - `n`/`N`, by repo, and `↵` on a branch to its worktree - but
+not the rows `j` passed. A step to a row gone since stays in the list it was
+in and says so.
+
 ## Showing what changed
 
 Three things answer it, all read off the mark `e` leaves:

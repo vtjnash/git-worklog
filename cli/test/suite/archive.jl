@@ -445,7 +445,7 @@ end
                                          for k in kinds])
     rows = [row("idle"), row("shell", :shell), row("note", :note), row("agent", :agent, :note)]
     v = W.WorktreeView(items, rows, W.BranchRow[], :worktrees, 1, 1, 1, 1, 1, 1, "",
-                       nothing, nothing, nothing, nothing, nothing, (0.0, 0, 0), W.Session[])
+                       nothing, nothing, nothing, nothing, nothing, (0.0, 0, 0), W.Session[], W.WtPlaces())
     W.handle!(v, 9, ctrl)
     @test v.mode === :active
     # A note alone is not work going on.
@@ -460,6 +460,99 @@ end
     @test v.sel == 1
     W.handle!(v, (W.K_SHIFT | 9), ctrl)
     @test v.mode === :worktrees && W.currow(v).name == "idle"
+end
+
+@testset "the worktree list: by repo, back and forward, and back to where it was" begin
+    items = W.loaditems()
+    ctrl = W.Controller(); ctrl.running = true
+    row(repo, name) = W.WorktreeRow(repo, "/x/" * name, name, name, false, false, 0, 0,
+                                    "", false, false, nothing, W.SessionRow[])
+    rows = [row("a/a", "a1"), row("a/a", "a2"), row("a/a", "a3"),
+            row("b/b", "b1"), row("b/b", "b2"), row("c/c", "c1")]
+    brows = [W.BranchRow(r, n, "", 0, 0, false, "", "", nothing)
+             for (r, n) in (("a/a", "x"), ("a/a", "y"), ("b/b", "z"))]
+    mk(places) = W.WorktreeView(items, rows, brows, :worktrees, 1, 1, 1, 1, 1, 1, "",
+                                nothing, nothing, nothing, nothing, nothing, (0.0, 0, 0),
+                                W.Session[], places)
+    places = W.WtPlaces()
+    v = mk(places)
+    name() = (r = W.currow(v); r === nothing ? "+" : r.name)
+
+    # `n` is the head of the next repo, and says which; `N` the head of this
+    # one first, then the one before.
+    W.handle!(v, Int('j'), ctrl)
+    @test name() == "a2"
+    W.handle!(v, Int('n'), ctrl)
+    @test name() == "b1" && v.status == "b/b"
+    W.handle!(v, Int('n'), ctrl)
+    @test name() == "c1"
+    W.handle!(v, Int('n'), ctrl)                    # the last repo: nowhere
+    @test name() == "c1" && occursin("no repo below", v.status)
+    W.handle!(v, Int('j'), ctrl)                    # the row that makes one
+    @test name() == "+"
+    W.handle!(v, Int('N'), ctrl)
+    @test name() == "c1"
+    W.handle!(v, Int('k'), ctrl)                    # b2
+    W.handle!(v, Int('N'), ctrl)
+    @test name() == "b1"
+    W.handle!(v, Int('N'), ctrl)
+    @test name() == "a1"
+
+    # `\`` goes back through the rows the jumps left and went to - not the
+    # rows `j` and `k` passed - and `~` forward again.
+    W.handle!(v, Int('`'), ctrl)
+    @test name() == "b1" && occursin("back to b1", v.status)
+    W.handle!(v, Int('`'), ctrl)
+    @test name() == "b2"
+    W.handle!(v, Int('`'), ctrl)
+    @test name() == "+"
+    W.handle!(v, Int('~'), ctrl)
+    @test name() == "b2" && occursin("forward to b2", v.status)
+    # A jump forks the road: forward is gone.
+    W.handle!(v, Int('n'), ctrl)
+    @test name() == "c1"
+    W.handle!(v, Int('~'), ctrl)
+    @test occursin("nowhere to go forward", v.status)
+    W.handle!(v, Int('`'), ctrl)
+    @test name() == "b2"
+
+    # Another list is a move too, and `\`` brings the list back with the row.
+    W.handle!(v, 9, ctrl); W.handle!(v, 9, ctrl)
+    @test v.mode === :branches
+    W.handle!(v, Int('j'), ctrl)
+    @test W.currow(v).name == "y"
+    W.handle!(v, Int('n'), ctrl)
+    @test W.currow(v).name == "z" && v.status == "b/b"
+    W.handle!(v, Int('`'), ctrl)
+    @test v.mode === :branches && W.currow(v).name == "y"
+    W.handle!(v, Int('`'), ctrl)                    # the empty active list
+    @test v.mode === :active
+    W.handle!(v, Int('`'), ctrl)
+    @test v.mode === :worktrees && name() == "b2"
+
+    # What the next `"` opens on: the list and the rows it was left on, by
+    # what they are and not where - a worktree made since moves the index.
+    W.handle!(v, 9, ctrl); W.handle!(v, 9, ctrl)    # branches, on `y`
+    W.handle!(v, 9, ctrl)                           # and back, on b2
+    @test places.mode === :worktrees && places.at[:worktrees] == "/x/b2"
+    @test places.at[:branches] == "a/a:y"
+    pushfirst!(rows, row("a/a", "a0"))
+    v2 = W.restore!(mk(places))
+    @test v2.mode === :worktrees && W.currow(v2).name == "b2" && v2.sel == 6
+    v2.mode = :branches
+    @test W.currow(v2).name == "y"
+    # The history came with it.
+    v = v2; v.mode = :worktrees
+    W.handle!(v, Int('`'), ctrl)
+    @test v.mode === :branches
+    # A click is remembered as a key is.
+    v.mode = :worktrees; v.sel = 1
+    W.onmouse!(v, W.MouseEvent(:wheeldown, 0, 1, 1, 0), ctrl, 1.0)
+    @test places.at[:worktrees] == W.keyat(v, :worktrees) != rows[1].path
+    # A row that has gone since: the cursor stays in the list, which says so.
+    push!(places.back, W.WtSpot(:worktrees, "/x/gone"))
+    W.handle!(v, Int('`'), ctrl)
+    @test v.mode === :worktrees && occursin("the row is gone", v.status)
 end
 
 @testset "branches, the second lens" begin
@@ -593,7 +686,7 @@ end
         # An empty list still renders and says which one is empty.
         e = W.WorktreeView(items, W.WorktreeRow[], W.BranchRow[], :branches,
                            1, 1, 1, 1, 1, 1, "", nothing, nothing, nothing, nothing, nothing,
-                           (0.0, 0, 0), W.Session[])
+                           (0.0, 0, 0), W.Session[], W.WtPlaces())
         ls = split(frame(e, 80, 24), "\n")
         @test length(ls) == 24 && all(width(l) == 80 for l in ls)
         @test occursin("no branches", join(ls, "\n"))
@@ -674,7 +767,7 @@ end
     @test faceon(W.THEME.rang_mark, ansi(W.session_marks(gone)))
     @test !faceon(W.THEME.rang_mark, ansi(W.session_marks(rows[2])))
     v = W.WorktreeView(items, rows, W.BranchRow[], :worktrees, 1, 1, 1, 1, 1, 1, "",
-                       nothing, nothing, nothing, nothing, nothing, (0.0, 0, 0), W.Session[])
+                       nothing, nothing, nothing, nothing, nothing, (0.0, 0, 0), W.Session[], W.WtPlaces())
     # A line under the row per titled session, in the letters' order; none for
     # a pane that never set one. The row that makes a worktree is one line.
     @test W.row_heights(v) == [1, 3, 2, 1, 1]

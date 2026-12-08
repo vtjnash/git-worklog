@@ -55,6 +55,28 @@ struct Spot
     url::String
 end
 
+"""Where the reader was in the worktree list (`"`): which of its three lists,
+and the row in it - a worktree's path, a branch's `repo:name`, `""` for the row
+that makes a worktree (`spotkey`). A path and not an index, since the rows are
+surveyed afresh on every open and every reload, and a worktree made since moves
+every index under it."""
+struct WtSpot
+    mode::Symbol
+    key::String
+end
+
+"""What the worktree list keeps between one `"` and the next, held by the
+browser that opens it: the list it was on, the row each list was on, and
+`\``'s and `~`'s stacks. Opening on the row last looked at is what makes a
+pane left by `^]q` and a `"` straight after it one move, back to where you
+were; opening at the top of a list of forty worktrees made it a search."""
+Base.@kwdef mutable struct WtPlaces
+    mode::Symbol = :worktrees
+    at::Dict{Symbol,String} = Dict{Symbol,String}()
+    back::Vector{WtSpot} = WtSpot[]
+    fwd::Vector{WtSpot} = WtSpot[]
+end
+
 "One draft review in hand, as `mkbatch` makes it: whose, its node id, how many
 comments are in it, and whether leaving the item has put the question."
 const Batch = @NamedTuple{url::String, ref::String, review::String, n::Int, asked::Bool}
@@ -200,6 +222,7 @@ Base.@kwdef mutable struct BState <: View
                                     # forward through `fwd`; `z` is for actions
                                     # rather than for looking. See `note_place!`
     fwd::Vector{Spot} = Spot[]
+    wtplaces::WtPlaces = WtPlaces() # where `"` was, for the next `"` to open on
     here::Union{Nothing,Spot} = nothing   # the spot as the last settle saw it,
     hereat::Float64 = 0.0           # since when, and whether it was arrived at
     herejump::Bool = false          # by a jump - which is kept on leaving it
