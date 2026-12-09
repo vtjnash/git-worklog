@@ -1338,8 +1338,18 @@ version renders `capture-pane`, evaluates the formats and decides what every
 command does - Ubuntu's 3.4, started before `wl`, took `refresh-client -r` as
 nothing, and nvim in a pane heard black on a white terminal (2026-09-28). So
 the footer says when the server is the older (`muxnote`). `mux_cmd`, not a
-path: the JLL's `Cmd` carries the library and terminfo paths, and the bare
-path fails with `libutf8proc.so.3: cannot open shared object file`.
+path: the bare path fails with `libutf8proc.so.3: cannot open shared object
+file`. And not the JLL's own `Cmd` either, which finds them by
+`LD_LIBRARY_PATH`: **a server keeps the environment of the client that
+started it and starts every pane with it**, so for as long as one ran every
+shell, agent and editor in it had Julia's `lib/julia` ahead of the system's
+libraries, the artifact's `bin` first on `PATH`, and `Ncurses_jll`'s terminfo
+as all of `TERMINFO_DIRS` (2026-12-09). On Linux the libraries go to the
+loader as an argument, `ld.so --library-path`, and every client gets `ENV`
+less the entry `Ncurses_jll` added to `TERMINFO_DIRS` (`own_env`) - except
+the full-screen `attach`, the one client that reads terminfo, which the
+bundled ncurses finds only there.
+Elsewhere the JLL's `Cmd` is still what runs it.
 
 Each of the following returns success and the wrong answer:
 
