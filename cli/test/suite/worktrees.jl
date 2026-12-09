@@ -86,7 +86,7 @@
     # escape starts nothing.
     ctrl = W.Controller(); ctrl.running = true
     got = Ref{Any}(nothing)
-    v = W.AgentPromptView("a#1", c -> (got[] = c); agents = l)
+    v = W.AgentPromptView("a#1", (c, _) -> (got[] = c); agents = l)
     @test occursin("Start plain", unstyled(frame(v, 100, 30)))
     @test occursin("a#1", unstyled(frame(v, 100, 30)))
     for c in "go" W.handle!(v, Int(c), ctrl) end
@@ -99,10 +99,10 @@
     @test W.handle!(v, 13, ctrl) === :pop
     @test got[] == "claude --continue 'go'"
     got[] = nothing
-    v2 = W.AgentPromptView("a#1", c -> (got[] = c); agents = l)
+    v2 = W.AgentPromptView("a#1", (c, _) -> (got[] = c); agents = l)
     @test W.handle!(v2, 13, ctrl) === :pop && got[] == W.agent_cmd()
     got[] = nothing
-    v3 = W.AgentPromptView("a#1", c -> (got[] = c); agents = l)
+    v3 = W.AgentPromptView("a#1", (c, _) -> (got[] = c); agents = l)
     @test W.handle!(v3, 27, ctrl) === :pop && got[] === nothing
     # What the file says: a `Stop` and a permission prompt, each a ring, and
     # nothing that could block the turn.
@@ -393,6 +393,15 @@ end
           string("sh -c ", W.shquote(string("gh pr checkout u && exec sleep 120 || { printf '\\nwl: ",
                                             "the checkout failed, so this is a shell and not the agent\\n'; exec ",
                                             sh, "; }")))
+    # And the prompt it was to start on, below that, to be copied from the
+    # pane; a `%` in it is text, not a format.
+    @test W.staged("gh pr checkout u", "sleep 120", :agent; prompt = "fix 100% of it") ==
+          string("sh -c ", W.shquote(string("gh pr checkout u && exec sleep 120 || { printf '\\nwl: ",
+                                            "the checkout failed, so this is a shell and not the agent\\n'; ",
+                                            "printf 'wl: what the agent was to do:\\n\\n%s\\n\\n' ",
+                                            "'fix 100% of it'; exec ", sh, "; }")))
+    @test W.staged("gh pr checkout u", "sleep 120", :shell; prompt = "x") ==
+          W.staged("gh pr checkout u", "sleep 120", :shell)
     @test W.checkout_pr_line("https://x/pull/1") ==
           string(W.shquote(something(Sys.which("gh"), "gh")), " pr checkout 'https://x/pull/1'")
     @test endswith(W.checkout_pr_line("u"; as = "pr1/b"), " pr checkout 'u' --branch 'pr1/b'")

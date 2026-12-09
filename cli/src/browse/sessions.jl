@@ -446,7 +446,8 @@ about, which is what rule 2 of `item_worktree` reads it as.
 function enter_session(target::AbstractString, branch::AbstractString,
                        ref::AbstractString, num::AbstractString, url::AbstractString,
                        title::AbstractString, ctrl, kind::Symbol, mkcmd;
-                       ask::Bool = kind === :agent, before::AbstractString = "")
+                       ask::Bool = kind === :agent, before::AbstractString = "",
+                       prompt::AbstractString = "")
     mux_bin() === nothing && return no_mux()
     rows = session_list()
     found = mux_find(target, kind, rows)
@@ -468,8 +469,9 @@ function enter_session(target::AbstractString, branch::AbstractString,
     # is the answer's: see `AgentPromptView`.
     if found === nothing && ask
         push_view!(ctrl, AgentPromptView(isempty(ref) ? basename(rstrip(String(target), '/')) : ref,
-            cmd -> (tell!(ctrl, enter_session(target, branch, ref, num, url, title, ctrl, kind,
-                                              (_, _) -> cmd; ask = false, before)); nothing)))
+            (cmd, said) -> (tell!(ctrl, enter_session(target, branch, ref, num, url, title, ctrl, kind,
+                                                      (_, _) -> cmd; ask = false, before,
+                                                      prompt = said)); nothing)))
         return ""
     end
     name = mux_name(SESSION_PREFIX, basename(rstrip(String(target), '/')), branch, num; kind = kind)
@@ -481,7 +483,7 @@ function enter_session(target::AbstractString, branch::AbstractString,
         # The first session of ours, perhaps: the pipe is up from before its
         # child starts, which is what has the terminal's background on the
         # pane when the child asks, until the last one ends (`watch_sessions!`).
-        ok, err = mux_start(name, target, staged(before, mkcmd(target, branch), kind);
+        ok, err = mux_start(name, target, staged(before, mkcmd(target, branch), kind; prompt);
                             set = fw.env, pipe = SESSION_PREFIX)
         ok || return err
     else
@@ -548,7 +550,11 @@ it was on, and an agent started on it anyway would be told nothing - the
 status row that used to say `could not check out` is written before the
 pane has run a word. So the failure keeps the pane: a shell, where the file
 in the way gets dealt with and gh's complaint is above the prompt, and for
-`T` a line saying that this is a shell and not the agent. A `cmd` that is
+`T` a line saying that this is a shell and not the agent, and then the
+`prompt` the agent was to start on, if one was typed: it was asked for
+before the checkout ran, and the box it was typed into has gone, so the
+pane is the one place left it can be copied from. Printed with `%s`, so
+a `%` or a backslash in it is the user's and not printf's. A `cmd` that is
 not there at all still ends the pane with the shell's word for it, as
 before: `exec` failing takes the non-interactive shell with it.
 
@@ -556,12 +562,15 @@ One `sh -c`, because `mux_start` hands the whole line to `standalone`,
 whose `env` prefix reaches only the first command of a list; wrapped, the
 forwards reach the checkout and the program both.
 """
-function staged(before::AbstractString, cmd::AbstractString, kind::Symbol)
+function staged(before::AbstractString, cmd::AbstractString, kind::Symbol;
+                prompt::AbstractString = "")
     isempty(before) && return String(cmd)
     sh = shquote(get(ENV, "SHELL", "/bin/sh"))
+    said = isempty(prompt) ? "" :
+        string("printf 'wl: what the agent was to do:\\n\\n%s\\n\\n' ", shquote(prompt), "; ")
     fallback = kind === :agent ?
-        string("{ printf '\\nwl: the checkout failed, so this is a shell and not the agent\\n'; exec ",
-               sh, "; }") :
+        string("{ printf '\\nwl: the checkout failed, so this is a shell and not the agent\\n'; ",
+               said, "exec ", sh, "; }") :
         string("exec ", sh)
     string("sh -c ", shquote(string(before, " && exec ", cmd, " || ", fallback)))
 end
@@ -1324,7 +1333,7 @@ mutable struct AgentPromptView <: View
     li::LineInput
     agents::Vector{Agent}
     pick::Int
-    onstart::Any             # (command line) -> Nothing; not called when cancelled
+    onstart::Any             # (command line, prompt) -> Nothing; not called when cancelled
     AgentPromptView(li::LineInput, agents, pick, onstart) = new(li, agents, pick, onstart)
 end
 
@@ -1362,7 +1371,8 @@ function handle!(v::AgentPromptView, k::Int, ctrl::Controller)
         # on top - with this still there, the pane the agent was asked from
         # stayed under the new one.
         pop_view!(ctrl, v)
-        v.onstart(agent_cmd(v.agents[v.pick], strip(submission(getfield(v, :li)))))
+        said = strip(submission(getfield(v, :li)))
+        v.onstart(agent_cmd(v.agents[v.pick], said), said)
         return :pop
     elseif k == 27 || k == C_G
         return :pop
