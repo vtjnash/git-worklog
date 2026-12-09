@@ -276,7 +276,7 @@ function edit_note(st::BState, it::Item, ctrl)
         mux_kill(name)
         fw = forwards!()
         ok, err = mux_start(name, target, string(noteeditor(), " ", shquote(path));
-                            set = fw.env, pipe = SESSION_PREFIX)
+                            pipe = SESSION_PREFIX)
         ok || return err
         mux_tag!(name; worktree = target, kind = :note, item = it.ref, url = it.url)
         relist!(ctrl)
@@ -484,7 +484,7 @@ function enter_session(target::AbstractString, branch::AbstractString,
         # child starts, which is what has the terminal's background on the
         # pane when the child asks, until the last one ends (`watch_sessions!`).
         ok, err = mux_start(name, target, staged(before, mkcmd(target, branch), kind; prompt);
-                            set = fw.env, pipe = SESSION_PREFIX)
+                            pipe = SESSION_PREFIX)
         ok || return err
     else
         mux_rename(found.name, name)
@@ -558,9 +558,8 @@ a `%` or a backslash in it is the user's and not printf's. A `cmd` that is
 not there at all still ends the pane with the shell's word for it, as
 before: `exec` failing takes the non-interactive shell with it.
 
-One `sh -c`, because `mux_start` hands the whole line to `standalone`,
-whose `env` prefix reaches only the first command of a list; wrapped, the
-forwards reach the checkout and the program both.
+One `sh -c`, because the line is `sh`'s and tmux runs it through
+whichever shell the server was started with, which may be `fish`.
 """
 function staged(before::AbstractString, cmd::AbstractString, kind::Symbol;
                 prompt::AbstractString = "")

@@ -240,6 +240,9 @@ end
         @test islink(link) && readlink(link) == a
         @test ("SSH_AUTH_SOCK" => link) in fw.env
         @test isempty(fw.gone)
+        # And every tmux this runs hands them over, so a server it starts
+        # holds them for every pane, whoever's.
+        @test TermIFrame.MUX_SET[] == fw.env
         # The links name where your keys are, and a symlink has no mode of its
         # own: the directory is `0700`, and made so again on every call.
         @test filemode(run) & 0o777 == 0o700
@@ -318,9 +321,11 @@ end
         withenv("SSH_AUTH_SOCK" => a) do
             @test W.forwards!() == (env = [], gone = [])
         end
+        @test isempty(TermIFrame.MUX_SET[])
         @test occursin("not a directory", read(W.errlog(), String))
     finally
         W.RUN_DIR[] = was
+        TermIFrame.MUX_SET[] = Pair{String,String}[]
         rm(W.errlog(); force = true)
     end
 end

@@ -1345,11 +1345,13 @@ started it and starts every pane with it**, so for as long as one ran every
 shell, agent and editor in it had Julia's `lib/julia` ahead of the system's
 libraries, the artifact's `bin` first on `PATH`, and `Ncurses_jll`'s terminfo
 as all of `TERMINFO_DIRS` (2026-12-09). On Linux the libraries go to the
-loader as an argument, `ld.so --library-path`, and every client gets `ENV`
-less the entry `Ncurses_jll` added to `TERMINFO_DIRS` (`own_env`) - except
-the full-screen `attach`, the one client that reads terminfo, which the
-bundled ncurses finds only there.
-Elsewhere the JLL's `Cmd` is still what runs it.
+loader as an argument, `ld.so --library-path`, and every client gets
+`mux_env`: `ENV` less the entry `Ncurses_jll` added to `TERMINFO_DIRS`, with
+the host's `MUX_SET` over it - except that the full-screen `attach`, the one
+client that reads terminfo, keeps `TERMINFO_DIRS`, where the bundled ncurses
+finds it and nowhere else. Elsewhere the JLL's library path is in the
+environment, and `mux_start` puts the server's global one back by value
+straight after the `new-session` that may have started it (`tmux_only`).
 
 Each of the following returns success and the wrong answer:
 
@@ -1531,10 +1533,14 @@ Each of the following returns success and the wrong answer:
   no `VSCODE_*` (a real ssh session, 2026-09-17; reproduced on the bundled
   binary). A control-mode attach refreshes the *session* environment too,
   which reaches nothing already running. `forwards.jl`: the pane is handed
-  links under `$XDG_RUNTIME_DIR/wl/` through `standalone`'s `set`, and every
-  launch re-points them at this login's values when those are live - a
-  connection, since the socket file outlives its listener - and otherwise
-  leaves them. `PATH` is the launching login's with the link directory
+  links under `$XDG_RUNTIME_DIR/wl/`, and every launch re-points them at
+  this login's values when those are live - a connection, since the socket
+  file outlives its listener - and otherwise leaves them. They are
+  `MUX_SET`, handed to every tmux `wl` runs, so a server `wl` starts holds
+  them globally, for panes of clients that are not ours; and `mux_start`
+  makes each session's own environment `wl`'s over whatever the server
+  holds (`set-environment` on the session, `-r` for what `wl` lacks), so
+  its first program and every window opened in it later start with them. `PATH` is the launching login's with the link directory
   in front, not the pane's with it in front: `$PATH` reads differently in
   `fish` than in `sh`, and the command runs through whichever the server has.
 - **The bell flag is a seen bit, and the server keeps it.** A bell rung into

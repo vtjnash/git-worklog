@@ -144,8 +144,11 @@ end
     forwards!() -> (env, gone)
 
 Re-point every link at this login's value where that is live, and answer with
-what a pane is to be handed - `name => value` pairs for [`mux_start`](@ref)'s
-`set` - and the names of the forwards that have nothing live behind them.
+what a pane is to be handed - `name => value` pairs, which are also made
+`TermIFrame.MUX_SET`, so that every tmux this process runs hands them over:
+to a session it starts ([`mux_start`](@ref)), and as the global environment
+of a server it starts, which is every pane's - and the names of the forwards
+that have nothing live behind them.
 
 A link that was never made is not handed over: a machine with no agent and no
 VS Code has nothing to forward, and a pane there keeps whatever its server
@@ -169,6 +172,7 @@ function forwards!()
         private_dir(rundir())
     catch e
         logerror!(e, catch_backtrace(), "forwards")
+        TermIFrame.MUX_SET[] = env
         return (env = env, gone = gone)
     end
     for f in FORWARDS
@@ -184,6 +188,10 @@ function forwards!()
         push!(env, f.var => (f.var == "PATH" ?
               string(dirname(link), ":", get(ENV, "PATH", "")) : link))
     end
+    # Every tmux this runs is handed them, and so a server it starts holds
+    # them as the environment of every pane, whoever asks for it: the links
+    # outlast this process, where the values under them may not.
+    TermIFrame.MUX_SET[] = env
     (env = env, gone = gone)
 end
 
