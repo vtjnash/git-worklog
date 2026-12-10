@@ -1118,6 +1118,30 @@ end
     @test W.viewtitle(st2) == "wl o/r wip"
 end
 
+@testset "the mark in front of a list row" begin
+    # GitHub's icon beside each row: which kind it is by shape, and how it
+    # stands by colour.
+    at(; kw...) = W.Item(; url = "https://github.com/o/r/pull/1", ref = "r#1",
+                         repo = "o/r", number = 1, title = "t", kw...)
+    marks(it, mark, face) = (m = W.kind_mark(it); unstyled(m) == mark && faceon(face, m))
+    @test marks(at(is_pr = false, state = "OPEN"), "\u25c9", W.THEME.settled)
+    @test marks(at(is_pr = false, state = "CLOSED"), "\u25c9", W.THEME.blocked)
+    @test marks(at(is_pr = true, state = "OPEN"), "\u2443", W.THEME.settled)
+    @test marks(at(is_pr = true, state = "OPEN", draft = true), "\u2443", W.THEME.dim)
+    @test marks(at(is_pr = true, state = "MERGED"), "\u2443", W.THEME.merged)
+    # Closed over draft, as GitHub has it: how it ended is what it is now.
+    @test marks(at(is_pr = true, state = "CLOSED", draft = true), "\u2443", W.THEME.blocked)
+    # A row with no state yet is open.
+    @test marks(at(is_pr = true), "\u2443", W.THEME.settled)
+    @test marks(W.Item(url = "local:o/r#wip", ref = "r#wip", repo = "o/r", number = 0,
+                       title = "b", branch = "wip"), "\u2387", W.THEME.dim)
+    # On the row, between the guest's column and the ref, and one column wide.
+    it = fixture_item("merged")
+    st = W.BState([it], "t")
+    @test occursin(string(" \u2443 ", it.ref, " "), unstyled(ansi(W.render_frame(st, 150, 40))))
+    @test all(l -> width(l) == 150, split(frame(st, 150, 40), "\n"))
+end
+
 @testset "what the number is of, beside it" begin
     # `julia#62452` says neither issue nor pull request, and which it is
     # decides what the keys under it do - so the word is between the number
@@ -1131,7 +1155,7 @@ end
     @test say(fixture_item("merged")) == "merged pull request"
     closed = fixture_item("closed")
     @test say(closed) == string("closed ", closed.is_pr ? "pull request" : "issue")
-    @test faceon(W.THEME.settled, W.kind_phrase(fixture_item("merged")))
+    @test faceon(W.THEME.merged, W.kind_phrase(fixture_item("merged")))
     @test faceon(W.THEME.blocked, W.kind_phrase(closed))
     @test say(W.Item(url = "local:o/r#wip", ref = "r#wip", repo = "o/r", number = 0,
                      title = "a branch", branch = "wip")) == "branch"

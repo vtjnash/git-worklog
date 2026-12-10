@@ -47,7 +47,7 @@ quiet_bold = ""
 # pane or a composer - and a dialog's title. A hue and not a weight: bold
 # against dim is a contrast to be judged, and on a washed-out monitor it takes
 # a look to judge it, where a coloured box against grey ones is seen without
-# looking. Magenta because nothing outside a code block is: the verdicts are
+# looking. Magenta because next to nothing outside a code block is: the verdicts are
 # green, red and yellow, a name is cyan, a link blue.
 active = "bold magenta"
 
@@ -63,6 +63,9 @@ settled = "green"
 blocked = "red"
 waiting = "yellow"
 accent  = "cyan"
+# A merged pull request: its mark in the list, where `settled` is an open one
+# and `blocked` a closed one, and the word wherever it is said.
+merged  = "bright magenta"
 
 # An agent that rang with nobody looking - the one thing on the screen that is
 # somebody waiting on you now, so louder than `waiting`: its row of the list in

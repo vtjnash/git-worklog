@@ -56,6 +56,9 @@ Base.@kwdef mutable struct Theme
     blocked::Face = Face()
     waiting::Face = Face()
     accent::Face = Face()
+    # A pull request that went in. Apart from `settled`, which is an open one
+    # in the list: the two are the pair the marks there are told apart by.
+    merged::Face = Face()
     # An agent that rang with nobody looking: a row of the list, and the `T`
     # of its session, drawn as a badge. Louder than `waiting`, which is a
     # state; this is somebody waiting on you now.

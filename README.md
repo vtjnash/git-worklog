@@ -105,7 +105,9 @@ diff. The workflow, in keys:
 
 ## The browser
 
-Three panes: the list, the item's facts, and its thread or diff. Unread rows
+Three panes: the list, the item's facts, and its thread or diff. Each row is
+marked as GitHub marks it: `◉` an issue, `⑃` a pull request, green open, grey
+a draft, purple merged, red closed (and `⎇` an adopted branch). Unread rows
 are bold. Reading an item, or putting it away, takes it out of the list; it
 comes back when it moves, and not before. Three keys say what the list is:
 

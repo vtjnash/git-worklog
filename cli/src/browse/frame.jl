@@ -256,15 +256,31 @@ uses - with the state in front once it is over, `merged pull request`, `closed
 issue` - and `notice` for a notice, whose ref already says its type.
 `julia#62452` says neither, and which of the two it is decides what
 the keys under it do: `d`, `p`, `M` and a review are a pull request's. Merged
-is settled and closed is blocked, the colours the state has everywhere else;
+is `merged` and closed is blocked, the colours the state has everywhere else;
 open is dim, being the usual case."""
 function kind_phrase(it::Item)
     islocal(it) && return faced("branch", THEME.dim)
     isnotice(it) && return faced("notice", THEME.dim)
     what = it.is_pr ? (it.draft ? "draft pull request" : "pull request") : "issue"
-    it.state == "MERGED" && return faced("merged " * what, THEME.settled)
+    it.state == "MERGED" && return faced("merged " * what, THEME.merged)
     it.state == "CLOSED" && return faced("closed " * what, THEME.blocked)
     faced(what, THEME.dim)
+end
+
+"""The mark in front of a list row, one column wide: GitHub's circle-dot for an
+issue and its fork for a pull request, in the colour GitHub gives the state -
+open `settled`, a draft dim, merged `merged`, closed `blocked`. An adopted
+branch and a notice have marks of their own, so the refs stay in one column.
+
+There is no pull request icon in Unicode; U+2443 is its nearest, a fork by
+name. Both it and U+25C9 are narrow in East Asian locales too, which the
+likelier-looking U+2299 is not. A light row says no state, and is open."""
+function kind_mark(it::Item)
+    isnotice(it) && return faced("\u00b7", THEME.dim)
+    mark = islocal(it) ? "\u2387" : it.is_pr ? "\u2443" : "\u25c9"
+    faced(mark, it.state == "MERGED" ? THEME.merged :
+                it.state == "CLOSED" ? THEME.blocked :
+                islocal(it) || it.draft ? THEME.dim : THEME.settled)
 end
 
 "The title bar: the item under the cursor, by repository and number - the
@@ -497,7 +513,8 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
             # The guest says it is one, where every row has a space to spare:
             # a row the filters in the title would not have shown, which the
             # next list asked for will not have.
-            txt = rowfit(string(it_.url == st.guest ? "+" : " ", it_.ref, " ", it_.title), liw)
+            txt = rowfit((it_.url == st.guest ? "+" : " ") * kind_mark(it_) *
+                         string(" ", it_.ref, " ", it_.title), liw)
             # Weight says whether it has been read, which is the one thing
             # about a row worth knowing before opening it and the one thing the
             # list never said: unread is bold, read is plain. Dim is left to the

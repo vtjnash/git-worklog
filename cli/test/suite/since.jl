@@ -322,7 +322,7 @@ end
         @test closed.meta["url"] == "https://github.com/o/r/pull/11"
         @test occursin("into master", unstyled(merged.header)) &&
               occursin("fd4b58c", unstyled(merged.header))
-        @test faceon(W.THEME.settled, merged.header)
+        @test faceon(W.THEME.merged, merged.header)
         @test merged.meta["url"] == u && merged.meta["at"] == "2026-09-06T12:00:00Z"
         # A header and nothing under it: open, it still says the whole thing,
         # since there is no body for the rest to be read off.
