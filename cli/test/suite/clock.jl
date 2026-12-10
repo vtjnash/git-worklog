@@ -280,7 +280,7 @@ end
             st.metakey = it.url
             st.meta = W.Events.item_meta(requested = ["carol"], teams = ["core"],
                                          reviews = [(login = "dave", state = "APPROVED",
-                                                     at = "")])
+                                                     at = "", push = true)])
             ch.onpick(:reviewer)
             rv = pop!(ctrl.stack)
             logins = [o[2] for o in rv.options]

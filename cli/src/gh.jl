@@ -260,7 +260,7 @@ const PR_FIELDS = "\n" * """
           ... on ReadyForReviewEvent { createdAt actor { login } }
         } }
       comments(last: 1) { nodes { author { __typename login } createdAt } }
-      reviews(last: 20) { nodes { author { login } state submittedAt } }
+      reviews(last: 20) { nodes { author { login } state submittedAt authorCanPushToRepository } }
 """
 
 const ISSUE_FIELDS = "\n" * """

@@ -84,7 +84,7 @@ diff. The workflow, in keys:
     `status: waiting for PR author` label
   - `ready` - approved and green; `approved` - approved, CI not green yet.
     Where the repository requires no approval, as julia's does, it is read
-    off the reviews
+    off the reviews by those who can push
   - `review` - asked, and not reviewed since their last push
   - `reply` - mentioned recently, and the last word is theirs
   - `mentioned` - ever named on it, by a notification or an `@you` in a

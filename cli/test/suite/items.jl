@@ -704,15 +704,50 @@ end
             "requested" => ["alice"], "teams" => ["core"], "assignees" => ["bob"],
             "pending" => "", "fork" => "c/b", "default" => "master",
             "reviews" => [W.OrderedDict{String,Any}("login" => "carol", "state" => "APPROVED",
-                                                    "at" => "2026-09-01T00:00:00Z")])
+                                                    "at" => "2026-09-01T00:00:00Z",
+                                                    "push" => false)])
         fresh = W.Events._meta_shape(v)
         @test fresh.requested == ["alice"] && fresh.teams == ["core"] && fresh.assignees == ["bob"]
-        @test fresh.reviews == [(login = "carol", state = "APPROVED", at = "2026-09-01T00:00:00Z")]
+        @test fresh.reviews == [(login = "carol", state = "APPROVED", at = "2026-09-01T00:00:00Z",
+                                 push = false)]
         W.cache_put("meta", v)
         @test W.Events._meta_shape(W.cache_get("meta", 60.0)[1]) == fresh
     finally
         W.CACHE_DIR[] = keepdir
     end
+end
+
+@testset "a reviewer who cannot push is one more reviewer" begin
+    rv(who, s, at; push = true) =
+        Dict("id" => "PRR_$who", "author" => who === nothing ? nothing : Dict("login" => who),
+             "state" => s, "submittedAt" => at, "authorCanPushToRepository" => push)
+    # One a person, the last that took a side; a draft of yours is its id.
+    revs, pending = W.Events.standing_reviews(
+        [rv("bob", "APPROVED", "2026-09-01T00:00:00Z"), rv("bob", "COMMENTED", "2026-09-02T00:00:00Z"),
+         rv("eve", "APPROVED", "2026-09-03T00:00:00Z"; push = false),
+         rv(nothing, "COMMENTED", "2026-09-04T00:00:00Z"; push = false),
+         rv("me", "PENDING", nothing)], "me")
+    @test pending == "PRR_me"
+    @test [(r.login, r.state, r.push) for r in revs] ==
+          [("bob", "APPROVED", true), ("eve", "APPROVED", false), ("?", "COMMENTED", false)]
+    # The pane lists them under a line of their own, as GitHub folds them; the
+    # author's own replies are nobody's review and stay where they were.
+    st = mkstate()
+    pr = W.Item(url = "https://github.com/o/r/pull/9", ref = "r#9", repo = "o/r", number = 9,
+                title = "t", is_pr = true, state = "OPEN", author = "zed")
+    said(revs) = begin
+        st.metakey = pr.url; st.meta = W.Events.item_meta(reviews = revs)
+        ls = unstyled.(W.meta_lines(st, pr, 60))
+        ls[(findfirst(startswith("reviews"), ls) + 1):(findfirst(==("checks"), ls) - 2)]
+    end
+    own = (login = "zed", state = "COMMENTED", at = "2026-09-01T00:00:00Z", push = false)
+    ls = said([revs[2], own, revs[1]])
+    @test [first(split(strip(l, [' ', '✓', '·']))) for l in ls] == ["zed", "bob", "+", "eve"]
+    @test strip(ls[3]) == "+ 1 more reviewer"
+    @test strip(said(revs)[2]) == "+ 2 more reviewers"
+    @test !any(occursin("more reviewer"), said(revs[1:1]))
+    # An entry from before it was asked is everybody counting, until re-read.
+    @test W.Events._meta_shape(Dict("reviews" => [Dict("login" => "eve")])).reviews[1].push
 end
 
 @testset "a build's jobs read the same fresh as from the cache" begin

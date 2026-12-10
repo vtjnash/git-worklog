@@ -460,12 +460,20 @@ function meta_lines(st::BState, it::Union{Nothing,Item}, w::Int,
         if m === nothing
             push!(out, faced(wait_ ? "  loading…" : "  —", THEME.dim))
         else
-            for r in m.reviews
+            # Somebody who cannot push is not a reviewer whose verdict counts,
+            # and GitHub folds them into "+ 1 more reviewer". The same here,
+            # under that line and dim, so a passer-by's approval does not read
+            # as the green check it is not. The author answering in their own
+            # threads is not one of them, as on GitHub.
+            more = filter(r -> !r.push && r.login != it.author, m.reviews)
+            review_row(r, face) = begin
                 (col, mark) = rev_mark(r.state)
-                push!(out, "  " * faced(mark, col) * " " *
-                           rowfit(rpad(r.login, 16), max(4, w - 6)) *
-                           faced(string(first(when_str(r.at), 10), "  ", ago_str(r.at, at)),
-                                 THEME.dim))
+                "  " * faced(mark, something(face, col)) * " " *
+                    rowfit(faced(rpad(r.login, 16), something(face, Face())), max(4, w - 6)) *
+                    faced(string(first(when_str(r.at), 10), "  ", ago_str(r.at, at)), THEME.dim)
+            end
+            for r in m.reviews
+                r in more || push!(out, review_row(r, nothing))
             end
             for who in vcat(m.requested, ["@" * t for t in m.teams])
                 push!(out, "  " * faced("○", THEME.waiting) * " " *
@@ -473,6 +481,12 @@ function meta_lines(st::BState, it::Union{Nothing,Item}, w::Int,
             end
             isempty(m.reviews) && isempty(m.requested) && isempty(m.teams) &&
                 push!(out, faced("  nobody yet", THEME.dim))
+            isempty(more) ||
+                push!(out, faced(string("  + ", length(more), " more reviewer",
+                                        length(more) == 1 ? "" : "s"), THEME.dim))
+            for r in more
+                push!(out, review_row(r, THEME.dim))
+            end
         end
         it.unresolved > 0 &&
             push!(out, "  " * faced(string(it.unresolved, " unresolved thread",

@@ -519,7 +519,7 @@ pile (`in_pile`: a clock lane with no `reply` owed):
 | tag | rule |
 |---|---|
 | `edits` | changes requested, unresolved threads, red CI, or the label |
-| `ready` | approved, green, not a draft. Approved is GitHub's `reviewDecision` where the repository requires a review, and otherwise the reviews' (`verdict_of`): null there, julia's and libuv's, and until 2026-10-01 that left `ready` on no row at all |
+| `ready` | approved, green, not a draft. Approved is GitHub's `reviewDecision` where the repository requires a review, and otherwise the reviews' (`verdict_of`), of those who can push, which are the ones GitHub counts: null there, julia's and libuv's, and until 2026-10-01 that left `ready` on no row at all |
 | `approved` | approved, not a draft, CI not green: the other half of an approval, so the two are two lists |
 | `review` | asked, and not reviewed since their last push |
 | `reply` | mentioned within `reply_days` and the last comment is not yours - open or closed. Deliberately narrow: plain `commented:` never qualifies, because where you are effectively the maintainer that is forty items a week |

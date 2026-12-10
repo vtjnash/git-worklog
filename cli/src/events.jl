@@ -2527,6 +2527,60 @@ function resolved_comments(url::AbstractString; ttl = 300.0)
     Set{Int}(out)
 end
 
+"""One reviewer's standing verdict: the latest, when it was given, and whether
+they can push to the repository - whether GitHub counts it, that is."""
+const Review = @NamedTuple{login::String, state::String, at::String, push::Bool}
+
+"""Every review on a pull request, oldest first, a page of a hundred at a time.
+
+GraphQL and not REST's `pulls/N/reviews`, which does not say who can push:
+its `author_association` is whether they are in the organisation, and a member
+may have no write access here. And not `latestReviews`, which is one a person
+already but leaves people out - it answered nobody for julia#49749, which has
+95 reviews by six (2026-12-10).
+"""
+function pr_reviews(url::AbstractString)
+    out, cursor = Any[], nothing
+    while true
+        d = gh_graphql(
+            "query(\$u: URI!, \$c: String) { resource(url: \$u) { ... on PullRequest {\n" *
+            "  reviews(first: 100, after: \$c) { pageInfo { hasNextPage endCursor }\n" *
+            "    nodes { id state submittedAt authorCanPushToRepository author { login } } }\n" *
+            "} } }"; vars = Dict{String,Any}("u" => String(url), "c" => cursor))
+        rs = jobj(jobj(d, :resource), :reviews)
+        append!(out, jlist(rs, :nodes))
+        p = jobj(rs, :pageInfo)
+        cursor = jbool(p, :hasNextPage, false) ? jstr(p, :endCursor) : nothing
+        cursor === nothing && return out
+    end
+end
+
+"""
+    standing_reviews(revs, me) -> (reviews, pending)
+
+What `pr_reviews` answered, as one `Review` a person, and the node id of a
+draft of yours or `""`. GitHub shows a draft to nobody but its author, and it
+is picked up here because the request is already being made; it is not the
+authority on the count, only on the draft being there - see `itemmeta`.
+"""
+function standing_reviews(revs, me::AbstractString)
+    latest, pending = OrderedDict{String,Review}(), ""
+    for r in revs
+        st = jstr(r, :state, "")
+        who = jstr(jobj(r, :author), :login, "?")
+        if st == "PENDING" && who == me
+            pending = jstr(r, :id, "")
+            continue
+        end
+        # A later COMMENTED does not undo an APPROVED or a CHANGES_REQUESTED.
+        prev = get(latest, who, nothing)
+        (st == "COMMENTED" && prev !== nothing && prev.state != "COMMENTED") && continue
+        latest[who] = (login = who, state = st, at = jstr(r, :submittedAt, ""),
+                       push = jbool(r, :authorCanPushToRepository, true))
+    end
+    (collect(values(latest)), pending)
+end
+
 """
     itemmeta(url, is_pr) -> (requested, teams, assignees, pending, fork, default, reviews)
 
@@ -2542,7 +2596,8 @@ about the one on screen; this pays for the one.
 
 `reviews` is per person, latest state wins: GitHub keeps every submission, so a
 reviewer who approved after requesting changes appears twice and the earlier
-verdict is not the one that counts. COMMENTED never overrides a verdict.
+verdict is not the one that counts. COMMENTED never overrides a verdict. Each
+says whether its author can push, which is whether GitHub counts it.
 """
 meta_key(url::AbstractString) = string("itemmeta:", url)
 
@@ -2557,12 +2612,10 @@ function itemmeta(url::AbstractString, is_pr::Bool; ttl = 300.0, keep = ttl,
     kind = is_pr ? "pulls" : "issues"
     # Started before the head is asked and read after, so the two requests
     # are the slower of them and not the sum, as in `thread`.
-    revs = is_pr ? @async(api_paged("/repos/$owner_repo/pulls/$num/reviews"; confirm = false)) :
-                   nothing
+    revs = is_pr ? @async(pr_reviews(url)) : nothing
     head = api_get("/repos/$owner_repo/$kind/$num")[1]
     assignees = String[jstr(a, :login, "?") for a in jlist(head, :assignees)]
-    # Per person, latest verdict first: `(state, at)`.
-    requested, teams, latest = String[], String[], OrderedDict{String,Tuple{String,String}}()
+    requested, teams, reviews = String[], String[], Review[]
     pending, fork, default = "", "", ""
     if is_pr
         # And what the base repository merges into by default, off the same
@@ -2586,24 +2639,7 @@ function itemmeta(url::AbstractString, is_pr::Bool; ttl = 300.0, keep = ttl,
         for t in jlist(head, :requested_teams)
             push!(teams, something(jstr(t, :slug), jstr(t, :name), "?"))
         end
-        for r in waited(revs::Task)
-            st = jstr(r, :state, "")
-            who = jstr(jobj(r, :user), :login, "?")
-            at = jstr(r, :submitted_at, "")
-            # A draft of yours, which GitHub shows to nobody else. Picked up here
-            # because this request is already being made - the alternative is a
-            # GraphQL query per selected pull request, to answer a question that
-            # is usually "no". It is not the authority on the count, only on the
-            # draft being there: the count is GitHub's, asked below.
-            if st == "PENDING" && who == Worklog.login()
-                pending = jstr(r, :node_id, "")
-                continue
-            end
-            # A later COMMENTED does not undo an APPROVED or a CHANGES_REQUESTED.
-            prev = get(latest, who, nothing)
-            (st == "COMMENTED" && prev !== nothing && prev[1] != "COMMENTED") && continue
-            latest[who] = (st, at)
-        end
+        reviews, pending = standing_reviews(waited(revs::Task), Worklog.login())
     end
     # A draft's count, from the query that carries it, into the entry the
     # browser reads it from (`known_review`). Asked here, off the loop, and
@@ -2619,14 +2655,12 @@ function itemmeta(url::AbstractString, is_pr::Bool; ttl = 300.0, keep = ttl,
     v = OrderedDict{String,Any}(
         "requested" => requested, "teams" => teams, "assignees" => assignees,
         "pending" => pending, "fork" => fork, "default" => default,
-        "reviews" => [OrderedDict{String,Any}("login" => k, "state" => st, "at" => at)
-                      for (k, (st, at)) in latest])
+        "reviews" => [OrderedDict{String,Any}("login" => r.login, "state" => r.state,
+                                              "at" => r.at, "push" => r.push)
+                      for r in reviews])
     cache_put(key, v)
     _meta_shape(v)
 end
-
-"One reviewer's standing verdict: the latest, and when it was given."
-const Review = @NamedTuple{login::String, state::String, at::String}
 
 """What `itemmeta` answers, and what the pane holds as `st.meta`. A type of
 its own so that the field is not `Any`, and every read of it a dynamic call;
@@ -2649,7 +2683,8 @@ _meta_shape(@nospecialize(v)) =
               default = jstr(v, :default, ""),
               reviews = Review[(login = jstr(r, :login, ""),
                                 state = jstr(r, :state, ""),
-                                at = jstr(r, :at, ""))
+                                at = jstr(r, :at, ""),
+                                push = jbool(r, :push, true))
                                for r in jlist(v, :reviews)])
 
 end # module Events

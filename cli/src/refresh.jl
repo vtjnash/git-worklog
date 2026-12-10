@@ -336,13 +336,17 @@ for changes, else `APPROVED` when anybody's approves, else `nothing`.
 A reviewer's standing review is their last that took a side - a `COMMENTED`
 one leaves the earlier verdict where it was, as on GitHub, and a `DISMISSED`
 one withdraws it. The author's own are not counted, since GitHub does not let
-one stand.
+one stand. Nor is one by somebody who cannot push to the repository: anybody
+may review a public one, and GitHub counts only those who could merge it - the
+rest are its "+ 1 more reviewer". libuv#5395 was `ready` on a passer-by's
+approval alone until 2026-12-10.
 """
 function verdict_of(reviews, author::AbstractString)
     stand = Dict{String,String}()
     for r in reviews
         who = jstr(jobj(r, :author), :login, "")
         (isempty(who) || who == author) && continue
+        jbool(r, :authorCanPushToRepository, true) || continue
         s = jstr(r, :state, "")
         s in ("APPROVED", "CHANGES_REQUESTED") ? (stand[who] = s) :
             s == "DISMISSED" && delete!(stand, who)

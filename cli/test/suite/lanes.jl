@@ -356,6 +356,11 @@ end
     @test W.verdict_of([rv("b", "CHANGES_REQUESTED"), rv("b", "APPROVED")], "me") == "APPROVED"
     @test W.verdict_of([rv("a", "APPROVED"), rv("a", "DISMISSED")], "me") === nothing
     @test W.verdict_of([rv("me", "APPROVED"), rv("a", "COMMENTED")], "me") === nothing
+    # And neither verdict of somebody who cannot push is counted.
+    by(s, push) = merge(rv("p", s), Dict("authorCanPushToRepository" => push))
+    @test W.verdict_of([by("APPROVED", true)], "me") == "APPROVED"
+    @test W.verdict_of([by("APPROVED", false)], "me") === nothing
+    @test W.verdict_of([rv("a", "APPROVED"), by("CHANGES_REQUESTED", false)], "me") == "APPROVED"
     # Nothing about finished work should wake you, so it tracks loosely - and
     # what you said by hand wins.
     @test W.resolve_track(Dict{String,Any}(), Dict("state" => "MERGED", "mine" => true)) == "loose"
