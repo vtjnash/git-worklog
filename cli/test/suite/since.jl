@@ -318,7 +318,7 @@ end
         @test occursin("by r#11", unstyled(closed.header)) &&
               occursin("as not planned", unstyled(closed.header))
         @test occursin("bob  2026-09-03 10:00", unstyled(closed.header))
-        @test faceon(W.THEME.blocked, closed.header)
+        @test faceon(W.THEME.closed, closed.header)
         @test closed.meta["url"] == "https://github.com/o/r/pull/11"
         @test occursin("into master", unstyled(merged.header)) &&
               occursin("fd4b58c", unstyled(merged.header))

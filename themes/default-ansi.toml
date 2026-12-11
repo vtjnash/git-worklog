@@ -63,9 +63,13 @@ settled = "green"
 blocked = "red"
 waiting = "yellow"
 accent  = "cyan"
-# A merged pull request: its mark in the list, where `settled` is an open one
-# and `blocked` a closed one, and the word wherever it is said.
-merged  = "bright magenta"
+# How an item stands on GitHub: the square in front of its row in the list, and
+# the word for one that is over. Apart from the verdicts, so that a square can
+# be shaded without changing every word in that colour.
+open   = "green"
+draft  = "dim"
+merged = "bright magenta"
+closed = "red"
 
 # An agent that rang with nobody looking - the one thing on the screen that is
 # somebody waiting on you now, so louder than `waiting`: its row of the list in

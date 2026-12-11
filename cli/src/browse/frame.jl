@@ -256,31 +256,37 @@ uses - with the state in front once it is over, `merged pull request`, `closed
 issue` - and `notice` for a notice, whose ref already says its type.
 `julia#62452` says neither, and which of the two it is decides what
 the keys under it do: `d`, `p`, `M` and a review are a pull request's. Merged
-is `merged` and closed is blocked, the colours the state has everywhere else;
+is `merged` and closed is `closed`, the colours the state has everywhere else;
 open is dim, being the usual case."""
 function kind_phrase(it::Item)
     islocal(it) && return faced("branch", THEME.dim)
     isnotice(it) && return faced("notice", THEME.dim)
     what = it.is_pr ? (it.draft ? "draft pull request" : "pull request") : "issue"
     it.state == "MERGED" && return faced("merged " * what, THEME.merged)
-    it.state == "CLOSED" && return faced("closed " * what, THEME.blocked)
+    it.state == "CLOSED" && return faced("closed " * what, THEME.closed)
     faced(what, THEME.dim)
 end
 
-"""The mark in front of a list row, one column wide: GitHub's circle-dot for an
-issue and its fork for a pull request, in the colour GitHub gives the state -
-open `settled`, a draft dim, merged `merged`, closed `blocked`. An adopted
-branch and a notice have marks of their own, so the refs stay in one column.
+"""The mark in front of a list row, two columns wide: what it is, GitHub's
+circle-dot for an issue and its fork for a pull request, in the row's own
+colour; and a square in the colour the theme gives its state, `open`, `draft`,
+`merged` or `closed`. An adopted branch and a notice have marks of their own,
+so the refs stay in one column, and a notice has no state.
+
+The colour is on a square because the fork is too thin to carry one: a state
+could hardly be told from the next on it, and the circle, which is not, wanted
+other shades of the same four. As a background behind them it was a stripe
+down the list.
 
 There is no pull request icon in Unicode; U+2443 is its nearest, a fork by
-name. Both it and U+25C9 are narrow in East Asian locales too, which the
-likelier-looking U+2299 is not. A light row says no state, and is open."""
+name. The issue's is U+2299 and not the filled U+25C9, whose ink was heavier
+than the merge and comment marks'. A light row says no state, and is open."""
 function kind_mark(it::Item)
-    isnotice(it) && return faced("\u00b7", THEME.dim)
-    mark = islocal(it) ? "\u2387" : it.is_pr ? "\u2443" : "\u25c9"
-    faced(mark, it.state == "MERGED" ? THEME.merged :
-                it.state == "CLOSED" ? THEME.blocked :
-                islocal(it) || it.draft ? THEME.dim : THEME.settled)
+    isnotice(it) && return faced("\u00b7", THEME.dim) * " "
+    mark = islocal(it) ? "\u2387" : it.is_pr ? "\u2443" : "\u2299"
+    mark * faced("\u25aa", it.state == "MERGED" ? THEME.merged :
+                           it.state == "CLOSED" ? THEME.closed :
+                           islocal(it) || it.draft ? THEME.draft : THEME.open)
 end
 
 "The title bar: the item under the cursor, by repository and number - the
@@ -514,7 +520,7 @@ function render_frame(st::BState, w::Int, h::Int, at::DateTime = utcnow())
             # a row the filters in the title would not have shown, which the
             # next list asked for will not have.
             txt = rowfit((it_.url == st.guest ? "+" : " ") * kind_mark(it_) *
-                         string(" ", it_.ref, " ", it_.title), liw)
+                         string(it_.ref, " ", it_.title), liw)
             # Weight says whether it has been read, which is the one thing
             # about a row worth knowing before opening it and the one thing the
             # list never said: unread is bold, read is plain. Dim is left to the

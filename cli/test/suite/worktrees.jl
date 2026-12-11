@@ -1415,7 +1415,7 @@ end
         @test st2.search == "zzzz-no-such-item"
         @test st2.guest == pr.url && length(st2.items) == 1
         @test occursin("filter hides it", st2.status)
-        @test occursin(string("+", unstyled(W.kind_mark(pr)), " ", pr.ref),
+        @test occursin(string("+", unstyled(W.kind_mark(pr)), pr.ref),
                        unstyled(ansi(W.render_frame(st2, 160, 40))))
         # A refilter of the same list keeps it; asking for another list drops it.
         W.refilter!(st2)

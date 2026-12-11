@@ -252,7 +252,7 @@ and what else the event says - what closed it (`by julia#63266`, a commit) and
 why (`not planned`), where a merge went (`into master  fd4b58c`). It is in the
 activity list because it is activity: "they replied, then it was merged" is
 one sequence, and a thread that ended at the last comment read as open a day
-after the merge. Merged is `merged` and closed is blocked, the colours the state
+after the merge. Merged is `merged` and closed is `closed`, the colours the state
 has on the pane's header; reopened is waiting, since it is open work again.
 
 Followed to the closer when there is one - the pull request that fixed it is
@@ -261,7 +261,7 @@ where the answer is - and to the item itself otherwise.
 function state_node(@nospecialize(e), url::AbstractString)
     kind = jstr(e, :kind, "")
     (col, word) = kind == "merged" ? (THEME.merged, "\u2713 merged") :
-                  kind == "closed" ? (THEME.blocked, "\u2717 closed") :
+                  kind == "closed" ? (THEME.closed, "\u2717 closed") :
                   kind == "reopened" ? (THEME.waiting, "\u21bb reopened") :
                   kind == "draft" ? (THEME.dim, "converted to draft") :
                                     (THEME.settled, "ready for review")

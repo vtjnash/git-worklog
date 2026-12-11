@@ -47,8 +47,11 @@ settled = "71"
 blocked = "203"
 waiting = "172"
 accent  = "69"
-# done.fg, GitHub's purple for what was merged.
-merged  = "141"
+# An item's state: success, muted, done and danger, as above.
+open   = "71"
+draft  = "245"
+merged = "141"
+closed = "203"
 
 # An agent that rang with nobody looking - the one thing on the screen that is
 # somebody waiting on you now, so louder than `waiting`: its row of the list in
