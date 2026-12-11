@@ -40,14 +40,6 @@ when its write-up goes to `cli/test/MANUAL.md` and the line here goes.
 
 ## Unverified
 
-- [ ] **Each list row is marked with its kind and state.** `⊙` an issue,
-  `⑃` a pull request, `⎇` an adopted branch, `·` a notice; and a square
-  after it, green open, grey draft, purple merged, red closed. Look for: the
-  glyphs there in the terminal's font and not a box (`⑃` is the likely one to
-  be missing), each one column wide, so the refs line up and the right border
-  is straight; and the colours readable on the cursor's row and with the list
-  quiet (`tab`).
-
 - [ ] **A reattached VS Code terminal keeps the mouse.** In VS Code with wl
   open, *Developer: Reload Window* (or let Remote-SSH reconnect). Back in
   the terminal, without pressing anything, click a row in the list, at a

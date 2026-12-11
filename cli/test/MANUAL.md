@@ -483,3 +483,15 @@ terminal and no `claude`; this is the same by hand.
   pane without closing it).
 
 *2026-10-14*: pass.
+
+## 32. The mark in front of a list row
+
+`⊙` an issue, `⑃` a pull request, `⎇` an adopted branch, `·` a notice; and
+a square after it, green open, grey draft, purple merged, red closed. Pass:
+each glyph is there in the terminal's font and not a box (`⑃` is the likely
+one to be missing); each is one column wide, so the refs line up and the
+right border is straight; and the colours are readable on the cursor's row
+and with the list quiet (`tab`). A terminal that draws East Asian ambiguous
+characters wide would put `⊙` in two columns; none here does.
+
+*2026-12-11*: pass, VS Code from a Mac (xterm.js).
