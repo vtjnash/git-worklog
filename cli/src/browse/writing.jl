@@ -1515,8 +1515,8 @@ function people(st::BState, have::Vector{String}, extra::Vector{String} = String
     sort(all_; by = l -> (!(l in have), l))
 end
 
-"""Who it is assigned to: toggle one, as a label is toggled - or several, space
-marking each and `↵` sending them. The people the list knows are the
+"""Who it is assigned to: toggle one, as a label is toggled - or several, `↵`
+marking each and `^s` sending them. The people the list knows are the
 candidates, and the last row asks for one it does not."""
 function assignee_action(st::BState, ctrl::Controller, it::Item)
     m = st.metakey == it.url ? st.meta : nothing
@@ -1541,7 +1541,7 @@ function assignee_action(st::BState, ctrl::Controller, it::Item)
         st.metakey == it.url && sm !== nothing && (st.meta = merge(sm, (assignees = now,)))
         string(on ? "unassigned " : "assigned ", who)
     end
-    push_view!(ctrl, ChooseView(string("Assignee \u00b7 ", it.ref), "\u21b5 toggles one; space marks several", opts,
+    push_view!(ctrl, ChooseView(string("Assignee \u00b7 ", it.ref), "\u21b5 marks; ^s or ⌥↵ sends", opts,
         l -> l === :other ?
             push_view!(ctrl, PromptView(string("Assign ", it.ref, " to"), "a login",
                                         b -> (st.status = go(String(strip(b)))))) :
@@ -1550,10 +1550,10 @@ function assignee_action(st::BState, ctrl::Controller, it::Item)
 end
 
 """Who is asked to review it: toggle one request, or a team's as `@slug` - or
-several, space marking each. The people who have already reviewed are
-candidates too - asking again is how a re-review is requested - and the author
-never is, since GitHub refuses that. Needs the metadata fetch, which is where
-the requests are read from."""
+several, `↵` marking each and `^s` sending them. The people who have already
+reviewed are candidates too - asking again is how a re-review is requested -
+and the author never is, since GitHub refuses that. Needs the metadata fetch,
+which is where the requests are read from."""
 function reviewer_action(st::BState, ctrl::Controller, it::Item)
     it.is_pr || (st.status = "not a pull request"; return)
     m = st.metakey == it.url ? st.meta : nothing
@@ -1579,7 +1579,7 @@ function reviewer_action(st::BState, ctrl::Controller, it::Item)
         string(on ? "withdrew the request to " : "asked ", who, on ? "" : " to review")
     end
     push_view!(ctrl, ChooseView(string("Reviewer \u00b7 ", it.ref),
-        "\u21b5 toggles one; space marks several; @slug is a team", opts,
+        "\u21b5 marks; ^s or ⌥↵ sends; @slug is a team", opts,
         l -> l === :other ?
             push_view!(ctrl, PromptView(string("Ask to review ", it.ref), "a login, or @slug for a team",
                                         b -> (st.status = go(String(strip(b)))))) :
@@ -1619,7 +1619,7 @@ function label_action(st::BState, ctrl::Controller, it::Item)
         replace_item!(st, cur)
         string(on ? "removed " : "added ", l)
     end
-    push_view!(ctrl, ChooseView(string("Labels · ", it.ref), "↵ toggles one; space marks several", opts,
+    push_view!(ctrl, ChooseView(string("Labels · ", it.ref), "↵ marks; ^s or ⌥↵ sends", opts,
         l -> (st.status = go(l));
         marks = Union{Nothing,Bool}[l in have for l in all_],
         onmarks = ls -> (st.status = join([go(l) for l in ls], "; "))))

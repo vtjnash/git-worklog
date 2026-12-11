@@ -1023,8 +1023,8 @@ mutable struct ChooseView <: View
     options::Vector{Tuple{Styled,Any}}    # (what is shown, what is returned)
     onpick::Any                           # (value) -> Nothing; not called on cancel
     # A list of boxes - labels, assignees, reviewers - says whether each row is
-    # ticked, `nothing` on a row that is not a box. Space stages a flip and
-    # `↵` with any staged applies them all, through `onmarks`; see `stage!`.
+    # ticked, `nothing` on a row that is not a box. `↵` stages a flip and
+    # `^s` applies every one staged, through `onmarks`; see `stage!`.
     marks::Vector{Union{Nothing,Bool}}
     staged::BitVector
     onmarks::Any                          # (values) -> Nothing
@@ -1038,8 +1038,8 @@ end
 #
 # `marks`, one per option, makes it a list of boxes: the view draws `[x] ` or
 # `[ ] ` before each ticked or unticked row and four spaces before a `nothing`,
-# and `onmarks` gets the values of every row space staged, in list order, when
-# `↵` applies them. Without `onmarks` each goes to `onpick` in turn.
+# and `onmarks` gets the values of every row `↵` staged, in list order, when
+# `^s` applies them. Without `onmarks` each goes to `onpick` in turn.
 function ChooseView(title, note, options, onpick; numbered::Bool = false, ranged::Bool = false,
                     filter::Bool = true, selected::Int = 1, anchor::Int = 0,
                     marks::AbstractVector = Union{Nothing,Bool}[], onmarks = nothing)
@@ -1053,7 +1053,7 @@ function ChooseView(title, note, options, onpick; numbered::Bool = false, ranged
                       hint = string(numbered ? "0-9 picks · " : "",
                                     filter ? CHOICE_HINT : "↑/↓ move",
                                     ranged ? " · ⇧↑/⇧↓ a run" : "",
-                                    boxed ? " · space marks · ↵ applies" : " · ↵ pick",
+                                    boxed ? " · ↵ marks · ^s or ⌥↵ sends" : " · ↵ pick",
                                     " · esc cancel")),
                Tuple{Styled,Any}[(row(o[1]), o[2]) for o in opts], onpick,
                Union{Nothing,Bool}[m for m in marks], onmarks)
@@ -1061,28 +1061,24 @@ end
 
 """The box before a row: `[x] ` ticked, `[ ] ` not, four spaces for a row that
 is no box. A staged flip shows what it will be, `[+] ` or `[-] `, so the list
-says what `↵` is about to do and the `[x]` it had is the one thing changed."""
+says what `^s` is about to do and the `[x]` it had is the one thing changed."""
 boxmark(m, staged::Bool) = m === nothing ? "    " :
     staged ? (m ? "[-] " : "[+] ") : (m ? "[x] " : "[ ] ")
 
-"""Space on a list of boxes: flip whether the row under the cursor is staged,
-and redraw its box. Nothing is written until `↵`, and escape forgets them all -
+"""`↵` on a list of boxes: flip whether the row under the cursor is staged,
+and redraw its box. Nothing is written until `^s`, and escape forgets them all -
 which is the point: a label set, or a set of reviewers, is decided a row at a
 time and sent once. The rest of the row is what it was, so the query still
-finds it.
+finds it, and the cursor stays on it, so a second `↵` takes the mark back.
 """
 function stage!(v::ChooseView)
     c = getfield(v, :c)
     i = TermInput.selected(c)
-    (i == 0 || v.marks[i] === nothing) && return :ok
     v.staged[i] = !v.staged[i]
     label, val = v.options[i]
     # The box is four ASCII bytes, so this is the rest of the row, faces and all.
     v.options[i] = (row(boxmark(v.marks[i], v.staged[i]) * label[5:end]), val)
     c.labels[i] = v.options[i][1]
-    # Down a row, as a box list in a mail client goes, so a run of them is
-    # space after space.
-    c.sel = clamp(c.sel + 1, 1, max(1, length(TermInput.matches(c))))
     :ok
 end
 
@@ -1116,19 +1112,37 @@ end
 
 function handle!(v::ChooseView, k::Int, ctrl::Controller)
     c = getfield(v, :c)
-    # Before the query has it: in a list of boxes a space is a mark, never a
-    # character. A label with a space in it is found typed without one,
-    # `needstests`, since the query is blind to spaces (`TermInput.unspaced`).
-    !isempty(v.marks) && k == Int(' ') && return stage!(v)
     TermInput.handle!(c, k) === :ok && return :ok
     k == 27 && return :pop
-    if any(v.staged) && k in (13, 10)
+    isempty(v.marks) || return boxkey!(v, k)
+    i = TermInput.picked(c, k)
+    i == 0 ? :ok : pick!(v, i)
+end
+
+"""A key in a list of boxes that neither moves nor edits the query.
+
+`↵` marks and `^s` sends, as it sends a composer - `⌥↵` too, which is what a
+terminal can see of the `⌘↵` a web form sends with: `⌘` never reaches a program
+in one, and `⌃↵` arrives as the `↵` it is. Space was the mark first, and was
+then the one character that could not be typed to narrow the list.
+
+With nothing marked `^s` sends the row under the cursor, so toggling one is one
+key. The row that is no box - "someone else…" - is still picked by `↵`, unless
+that would close the list over marks that have not been sent."""
+function boxkey!(v::ChooseView, k::Int)
+    c = getfield(v, :c)
+    i = TermInput.selected(c)
+    if k in (13, 10) && i != 0
+        v.marks[i] === nothing || return stage!(v)
+        any(v.staged) || return pick!(v, i)
+        c.status = "^s or ⌥↵ sends what is marked first"
+    elseif k in (C_S, K_ALT | 13)
+        any(v.staged) || return i == 0 ? :ok : pick!(v, i)
         vals = Any[v.options[j][2] for j in eachindex(v.options) if v.staged[j]]
         v.onmarks === nothing ? foreach(v.onpick, vals) : v.onmarks(vals)
         return :pop
     end
-    i = TermInput.picked(c, k)
-    i == 0 ? :ok : pick!(v, i)
+    :ok
 end
 
 onpaste!(v::ChooseView, s::AbstractString, ::Controller) =

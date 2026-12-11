@@ -54,7 +54,7 @@ const HELP = Union{String,Tuple{String,String}}[
     "",
     "reaching GitHub",
     ("C", "comment; on a selection in a diff, a review comment on that range"),
-    ("A  L  M", "review: 1-3 a verdict with a note, 4 approve as is, 5 send the draft as it stands, 6 throw it away (asks) · toggle a label, space marking several · merge"),
+    ("A  L  M", "review: 1-3 a verdict with a note, 4 approve as is, 5 send the draft as it stands, 6 throw it away (asks) · labels, ↵ marking each and ^s or ⌥↵ sending · merge"),
     "",
     "in a hosted pane, ^] is the prefix",
     ("^]tab  ^][", "the thread beside it, and back"),

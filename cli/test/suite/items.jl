@@ -98,7 +98,7 @@ end
         @test [o[2] for o in lv.options] == vcat(sort(it.labels), ["aa-unused", "zz-unused"])
         @test [startswith(o[1], "[x] ") for o in lv.options] ==
             vcat(trues(length(it.labels)), [false, false])
-        @test any(occursin("space marks", String(r)) for r in W.render(lv, 80, 24))
+        @test any(occursin("↵ marks · ^s or ⌥↵ sends", String(r)) for r in W.render(lv, 80, 24))
         # An adopted branch has nothing on GitHub to label.
         W.label_action(st, ctrl, W.with(it; url = "local:a/b#topic"))
         @test length(ctrl.stack) == 1 && startswith(st.status, "nothing to L on")
@@ -107,9 +107,9 @@ end
     end
 end
 
-@testset "space marks boxes, and enter sends them together" begin
+@testset "enter marks boxes, and ^s sends them together" begin
     # Labels, assignees and reviewers are boxes, and a set of them is decided a
-    # row at a time and sent once: space stages a flip and moves on, `↵` hands
+    # row at a time and sent once: `↵` stages a flip and stays put, `^s` hands
     # every staged one over, and escape forgets them all.
     ctrl = W.Controller(); ctrl.running = true
     mk(got) = W.ChooseView("t", "", Tuple{String,Any}[("a b", "a b"), ("c", "c"), ("d", "d"), ("other", :other)],
@@ -119,31 +119,38 @@ end
     got = Any[]
     v = mk(got)
     @test [String(o[1]) for o in v.options] == ["[x] a b", "[ ] c", "[ ] d", "    other"]
-    # Nothing staged: `↵` is the one row, as it always was.
-    @test W.handle!(v, 13, ctrl) === :pop
-    @test got == [(:pick, "a b")]
+    # Nothing staged: `^s` is the one row under the cursor, and `⌥↵` is `^s`.
+    @test W.handle!(v, W.C_S, ctrl) === :pop
+    @test W.handle!(v, W.K_ALT | 13, ctrl) === :pop
+    @test got == [(:pick, "a b"), (:pick, "a b")]
     empty!(got); v = mk(got)
-    # A space is a mark and never part of the query; the cursor steps down.
-    @test W.handle!(v, Int(' '), ctrl) === :ok
-    @test W.query(v) == "" && String(v.options[1][1]) == "[-] a b"
-    W.handle!(v, Int(' '), ctrl)
-    @test String(v.options[2][1]) == "[+] c"
-    # Twice is none, and the row that is no box takes no mark.
-    W.handle!(v, Int(' '), ctrl); W.handle!(v, TermInput.K_UP, ctrl); W.handle!(v, Int(' '), ctrl)
-    @test String(v.options[3][1]) == "[ ] d"
-    W.select!(v, 4); W.handle!(v, Int(' '), ctrl)
+    # The cursor stays on the row it marked, so twice is none.
+    @test W.handle!(v, 13, ctrl) === :ok
+    @test String(v.options[1][1]) == "[-] a b" && v.sel == 1
+    W.handle!(v, 13, ctrl)
+    @test String(v.options[1][1]) == "[x] a b" && v.sel == 1 && !any(v.staged)
+    W.handle!(v, 13, ctrl); W.handle!(v, TermInput.K_DOWN, ctrl); W.handle!(v, 13, ctrl)
+    @test String(v.options[2][1]) == "[+] c" && isempty(got)
+    # The row that is no box takes no mark, and does not close the list over
+    # the ones there are; with none it is picked.
+    W.select!(v, 4)
+    @test W.handle!(v, 13, ctrl) === :ok && isempty(got) && !isempty(v.status)
     @test String(v.options[4][1]) == "    other"
-    # The query still finds a marked row by what it says, and finds the one
-    # with a space in it typed without one, the space being the mark.
-    W.query!(v, "ab")
-    @test [o[2] for o in W.shown(v)] == ["a b"]
-    W.query!(v, "c")
-    @test [o[2] for o in W.shown(v)] == ["c"]
-    @test W.handle!(v, 13, ctrl) === :pop
+    # A space is the query's, which still finds a marked row by what it says.
+    W.query!(v, "a")
+    W.handle!(v, Int(' '), ctrl); W.handle!(v, Int('b'), ctrl)
+    @test W.query(v) == "a b" && [o[2] for o in W.shown(v)] == ["a b"]
+    # Nothing under the cursor is nothing to mark, and what is marked is sent
+    # whatever the query shows.
+    W.query!(v, "zz")
+    @test W.handle!(v, 13, ctrl) === :ok
+    @test W.handle!(v, W.C_S, ctrl) === :pop
     @test got == [(:marks, Any["a b", "c"])]
+    empty!(got); v = mk(got); W.select!(v, 4)
+    @test W.handle!(v, 13, ctrl) === :pop && got == [(:pick, :other)]
     # Escape writes nothing.
     empty!(got); v = mk(got)
-    W.handle!(v, Int(' '), ctrl)
+    W.handle!(v, 13, ctrl)
     @test W.handle!(v, 27, ctrl) === :pop && isempty(got)
 end
 
