@@ -826,7 +826,8 @@ end
                 comments = Dict("nodes" => [Dict("author" => Dict("login" => "bob"),
                                                  "createdAt" => "2026-09-13T10:00:00Z")])))
             # 6 is a thread that names you, new to the corpus; 7 a watched
-            # repository's traffic, which stays light and is never asked.
+            # repository's traffic, asked for what moved like any light row,
+            # and not answered here - so it stays light.
             U(6) in urls && (out[U(6)] = node(U(6), 6; updatedAt = "2026-09-13T09:00:00Z",
                 comments = Dict("nodes" => [Dict("author" => Dict("login" => "bob"),
                                                  "createdAt" => "2026-09-13T09:00:00Z")])))
@@ -841,10 +842,10 @@ end
             Dict{String,Any}("url" => U(7), "updated" => "2026-09-13T09:00:10Z",
                              "lane" => "notifications", "reason" => "subscribed")]
         @test W.refresh(String[], at; search = srch, fetch_url_map = byurl, poll = clock, open_list = (a...; kw...) -> []) == 0
-        @test sort(asked) == [U(3), U(5), U(6)]
+        @test sort(asked) == [U(3), U(5), U(6), U(7)]
         its = W.fetched("items")
         have = sort(String.(collect(keys(its))))
-        @test have == [U(1), U(2), U(3), U(4), U(5), U(6)]  # 7 never in: nobody asked
+        @test have == [U(1), U(2), U(3), U(4), U(5), U(6)]  # 7 asked, unanswered: light
         @test its[Symbol(U(4))].lane == "commented_issue" && W.in_pile(its[Symbol(U(4))])
         # The open work, fetched and stamped this run.
         @test its[Symbol(U(1))].fetched_at >= "2026-09-13T12:00:00Z" && its[Symbol(U(1))].lane == "mine"
@@ -952,13 +953,15 @@ end
     end
 end
 
-@testset "a light row from before its floor that stirred is asked once" begin
-    # A light row's only clock is `updated`, and a label moves it: one opened
-    # before its source's floor and labelled after it was unread until it was
-    # opened, with nothing to read (julia#37822). The refresh asks it by url
-    # once, and its wake table answers from then on. One opened after the
-    # floor is unread whatever stirred it, and one that has not passed the
-    # floor is read by it; neither is asked.
+@testset "a light row that moved is asked by url" begin
+    # A light row's only clock is `updated`, and a label or a push to the base
+    # of a stacked pull request moves it: one opened before its source's
+    # floor and labelled after it was unread with nothing to read
+    # (julia#37822), and one opened after it read as moved the day of the
+    # base's force-push (julia#63533). The clock says that it moved, and the
+    # refresh asks it by url for what moved; its wake table answers from then
+    # on. One that has not passed the floor is read by it and is not asked,
+    # and one the browser fetched since the clock is kept off that bundle.
     keepi, keepm = W.FETCHED[], W.LOCAL[]
     d = mktempdir()
     W.FETCHED[] = joinpath(d, "fetched.json")
@@ -981,28 +984,42 @@ end
         "number" => n, "title" => "t$n", "state" => "closed", "author" => "alice",
         "created" => created, "updated" => updated, "comments" => 0)
     keeppat = W.Events._PAT[]
+    keepdir = W.CACHE_DIR[]
     try
         W.Events._PAT[] = ("a person's token", "test")
+        W.CACHE_DIR[] = joinpath(d, "cache")
         W.save_fetched(Dict{String,Any}("items" => Dict{String,Any}()))
+        # Looked at since the clock: the browser's bundle is the answer.
+        W.cache_put(W.bundle_key(U(4)), Dict{String,Any}("url" => U(4), "repo" => "o/r",
+            "number" => 4, "lane" => "activity", "fetched_at" => "2026-09-13T11:00:00Z",
+            "moved_at" => "2026-08-01T00:00:00Z", "moved_by" => "state_at"))
         asked = String[]
         byurl(urls) = (append!(asked, urls);
-                       W.OrderedDict{String,Any}(u => (u == U(1) ? node(1) : nothing) for u in urls))
+                       W.OrderedDict{String,Any}(u => (u == U(1) ? node(1) :
+                                                       u == U(2) ? node(2; createdAt = "2026-09-05T00:00:00Z") :
+                                                       nothing) for u in urls))
         clock(cfg, login, at) = [
-            light(1, "2026-07-01T00:00:00Z", "2026-09-13T10:00:00Z"),   # stirred
-            light(2, "2026-09-05T00:00:00Z", "2026-09-13T10:00:00Z"),   # new anyway
-            light(3, "2026-07-01T00:00:00Z", "2026-08-20T00:00:00Z")]   # under the floor
+            light(1, "2026-07-01T00:00:00Z", "2026-09-13T10:00:00Z"),   # labelled
+            light(2, "2026-09-05T00:00:00Z", "2026-09-13T10:00:00Z"),   # opened since
+            light(3, "2026-07-01T00:00:00Z", "2026-08-20T00:00:00Z"),   # under the floor
+            light(4, "2026-07-01T00:00:00Z", "2026-09-13T10:00:00Z")]   # looked at
         at = W.DateTime(2026, 9, 13, 12)
         @test W.refresh(String[], at; search = q -> (Any[], 4, 0), fetch_url_map = byurl,
                         poll = clock, open_list = (a...; kw...) -> []) == 0
-        @test asked == [U(1)]
+        @test sort(asked) == [U(1), U(2)]
         its = W.fetched("items")
-        r = its[Symbol(U(1))]
-        # Dated by the close, not by the label, and so read by the floor.
-        @test r.lane == "activity" && r.moved_at == "2026-08-01T00:00:00Z"
         m = W.Marks(done = W.load_done(), sources = W.source_since())
-        @test W.seen_of(W.item_of(W.JSON.parse(W.json_dumps(r))), m) === :done
-        @test !haskey(its, Symbol(U(2))) && !haskey(its, Symbol(U(3)))
-        # Once: a corpus row now, which the next stir asks only as a clock.
+        seen(u) = W.seen_of(W.item_of(W.JSON.parse(W.json_dumps(its[Symbol(u)]))), m)
+        # Dated by the close, not by the label, and so read by the floor.
+        r = its[Symbol(U(1))]
+        @test r.lane == "activity" && r.moved_at == "2026-08-01T00:00:00Z"
+        @test seen(U(1)) === :done
+        # Dated by its opening, not by the label, and unread for it.
+        @test its[Symbol(U(2))].moved_at == "2026-09-05T00:00:00Z"
+        @test seen(U(2)) === :unread
+        @test !haskey(its, Symbol(U(3)))
+        @test its[Symbol(U(4))].moved_at == "2026-08-01T00:00:00Z"
+        # Corpus rows now, which the next run asks only when a clock says so.
         asked = String[]
         @test W.refresh(String[], at + W.Hour(1); search = q -> (Any[], 4, 0),
                         fetch_url_map = byurl, poll = (a...) -> Any[],
@@ -1010,6 +1027,7 @@ end
         @test isempty(asked)
     finally
         W.FETCHED[] = keepi; W.LOCAL[] = keepm; W.Events._PAT[] = keeppat
+        W.CACHE_DIR[] = keepdir
     end
 end
 
@@ -1383,8 +1401,12 @@ end
         W.name_source!("mine", "2026-09-01T00:00:00Z")
         W.set_done(U(1), "2026-09-10T00:00:00Z")
         asked = String[]
+        # 4 is not answered at first - a thread the token cannot see yet - so
+        # that it is still light when it is marked.
+        answer4 = Ref(false)
         byurl(urls) = (append!(asked, urls);
-                       W.OrderedDict{String,Any}(u => u == U(4) ? node(u, 4) : nothing for u in urls))
+                       W.OrderedDict{String,Any}(u => u == U(4) && answer4[] ? node(u, 4) : nothing
+                                                 for u in urls))
         srch(q) = (Any[], 4, 0)
         clock(a...) = collect(values(W.Events.load_inbox()["items"]))
         run(at) = W.refresh(String[], at; search = srch, fetch_url_map = byurl, poll = clock,
@@ -1394,12 +1416,14 @@ end
         @test !(U(1) in left)                      # read and consumed: gone
         @test U(2) in left                         # consumed, unread: kept
         @test U(3) in left && U(3) in asked        # asked, unanswered: kept, asked again
-        @test U(4) in left && !(U(4) in asked)     # light: nobody asked, nothing to consume
+        @test U(4) in left && U(4) in asked        # light, asked, unanswered: kept, light
+        @test !haskey(W.fetched("items"), Symbol(U(4)))
         @test U(5) in left                         # unread, as it stands
         # `wl done` on the light row promotes it - asked by url, in the
         # corpus from here - and once asked and read it leaves; and the 366
         # leave the same way, which nothing could make them do before.
         W.set_done(U(4), "2026-09-11T00:00:00Z")           # `e` from the list
+        answer4[] = true
         @test W.dispatch(["done", U(5)], W.DateTime(2026, 9, 13, 13)) == 0
         @test W.done_at(U(5)) == "2026-09-10T00:00:00Z"    # `moved_at`, under `updated`
         asked = String[]

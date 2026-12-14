@@ -921,7 +921,8 @@ retired_lane(lane::AbstractString) =
 """Which notification `reason`s name *you* - as against `subscribed`, which is
 the repository being watched. A thread with one of these is brought into the
 corpus with its bundle the first time it is seen; a watched repository's
-traffic stays a light row in the inbox until it is looked at. The rule is the
+traffic is a light row in the inbox until the refresh asks it, which is the
+same run unless it is under its floor. The rule is the
 source's, `Events.involved_reason`, which reads it on the backfill too."""
 involved(reason) = Events.involved_reason(reason)
 
@@ -1251,11 +1252,11 @@ everything moving at once.
 
 **And not `updated`**, which a label moves, while there is anything else to
 go by: an issue with no comment is the case, which `activity_at` dates by
-`updated` for want of a push or a comment. A light row from before its
-floor that somebody labelled is asked by url for exactly this answer (the
-`stirred` rows in `refresh`); dated by the label, it would come back as
-unread with nothing to read as the poll had left it. Only a row with none
-of these at all is dated by `updated`."""
+`updated` for want of a push or a comment. A light row that moved is asked
+by url for exactly this answer (the `light` rows in `refresh`); dated by
+the label, one from before its floor would come back as unread with nothing
+to read as the poll had left it, and one after it as moved the day of the
+label. Only a row with none of these at all is dated by `updated`."""
 function first_seen_at(r)
     best = jstr(r, :created, "")
     for t in (jstr(r, :head_at, ""), jstr(r, :last_comment_at, ""))
@@ -1719,10 +1720,9 @@ function refresh_(args::Vector{String}, at_::Union{Nothing,DateTime};
     #     else and the `reply` tag can be read off it. This is what the six
     #     mention and comment searches and the three closed lanes were for.
     #   * a row of a watched repository's traffic, `subscribed` or the poll's
-    #     own: **not here**. It stays a light row in the inbox, shown by the
-    #     browser as such, until it is looked at - `fetch_bundle` - or a lane
-    #     returns it. Unless it is **stirred**: opened before its source's
-    #     floor and `updated` past it, below.
+    #     own: a **light row** in the inbox, which the browser shows as such
+    #     until this run or the cursor (`fetch_bundle`) asks it - the clock
+    #     says that it moved, the fetch says what moved; below.
     #
     # **Nothing leaves.** The corpus is the index of everything that was ever
     # in front of you, done or not, and a row in it is kept for good: read
@@ -1772,34 +1772,6 @@ function refresh_(args::Vector{String}, at_::Union{Nothing,DateTime};
         ask[url] = jstr(e, :lane, "notifications")
         brought += 1
     end
-    # **A light row from before its floor that stirred is asked once.** A
-    # light row has no wake table, so `updated` is its movement, and a label
-    # moves `updated`: julia#37822, labelled eight years on, was unread until
-    # it was opened and the bundle dated it back under the floor. A row
-    # opened *after* the floor is unread whatever stirred it - its opening
-    # is a movement past the floor - and a label only says when; so only one
-    # opened at or before it can be unread with nothing to read, and that is
-    # the one asked, once: the answer is a corpus row, whose wake table says
-    # from then on and which no label moves. About one a day on julia's
-    # traffic. `quiet_closed` keeps most closed ones from stirring at all;
-    # this is the open ones, a comment edited or deleted, and the rows that
-    # arrived before it was there.
-    stirred = 0
-    let sources = source_since()
-        for (url, e) in inbox
-            (haskey(items, url) || haskey(ask, url)) && continue
-            startswith(url, "https://") || continue
-            lane = jstr(e, :lane, "activity")
-            fl = floor_of(lane, jstr(e, :repo, ""), sources)
-            created = jstr(e, :created, "")
-            (fl === nothing || isempty(created) || created > fl) && continue
-            jstr(e, :updated, "") > fl || continue
-            ask[url] = lane
-            stirred += 1
-        end
-    end
-    stirred == 0 || @printf(report(), "  %-9s %3d light rows opened before their floor moved past it, asked once\n",
-                            "stirred", stirred)
     # **A mark is proof it was in front of you.** A watched repository's
     # thread stays a light row in the inbox until it is looked at - and the
     # inbox is a clock, not a place: a light row you opened, or pressed `e`
@@ -1825,6 +1797,41 @@ function refresh_(args::Vector{String}, at_::Union{Nothing,DateTime};
     promoted += marked
     promoted == 0 || @printf(report(), "  %-9s %3d light rows marked or looked at, kept from here\n",
                              "promoted", promoted)
+    # **A light row that moved is asked by url.** The clock is the first of
+    # two phases: it says *that* a row moved, from `updated`, which anything
+    # moves - a label, a title, a push to the branch under a stacked pull
+    # request - and the fetch is the second, which says *what* moved, off the
+    # wake table. A light row has no wake table, so until it is asked its
+    # `updated` is its movement: julia#63533 read as moved today for its base
+    # branch being force-pushed, and as moved seven weeks back the moment the
+    # cursor fetched it (2026-12-14). The answer is a corpus row, read off
+    # its wake table from then on, and asked again only when a clock says it
+    # moved (`stale_by`); a bundle the browser cached when you looked, no
+    # older than the inbox's clock for it, is that answer already. One at or
+    # under its source's floor is read by it and has nothing past it to
+    # account for, and stays as it is. Five to twenty a day on julia's
+    # traffic, forty to a request.
+    light = 0
+    let sources = source_since()
+        for (url, e) in inbox
+            (haskey(items, url) || haskey(ask, url)) && continue
+            startswith(url, "https://") || continue
+            lane = jstr(e, :lane, "activity")
+            fl = floor_of(lane, jstr(e, :repo, ""), sources)
+            fl === nothing || jstr(e, :updated, "") > fl || continue
+            b = bundle_of(url)
+            if b !== nothing && !before_inbox(b, e)
+                items[url] = kept_row(b)
+                push!(carried, url)
+                promoted += 1
+                continue
+            end
+            ask[url] = lane
+            light += 1
+        end
+    end
+    light == 0 || @printf(report(), "  %-9s %3d light rows a clock says moved, asked\n",
+                          "light", light)
     gone = Tuple{String,String}[]
     renamed = Dict{String,String}()           # new url => the one asked
     if !isempty(ask)
@@ -1881,8 +1888,8 @@ function refresh_(args::Vector{String}, at_::Union{Nothing,DateTime};
         # A thread the token cannot see is asked and not answered, and has no
         # row to keep; it stays a light row, and is asked again while unread.
         @printf(report(), "  %-9s %3d items fetched: %d moved, %d rows new here%s (of %d asked%s)\n",
-                "by url", got, length(ask) - brought - stirred - marked, landed,
-                landed == brought + stirred ? "" : " of $(brought + stirred) asked", length(ask),
+                "by url", got, length(ask) - brought - light - marked, landed,
+                landed == brought + light ? "" : " of $(brought + light) asked", length(ask),
                 unanswered == 0 ? "" : "; $unanswered unanswered, kept as they were")
     end
     @printf(report(), "  %-9s %3d items no lane returns, kept or re-asked\n", "carried",

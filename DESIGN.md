@@ -75,15 +75,22 @@ with `since=` and walked by stamp; and `/notifications`, when the token is a
 person's. A thread that names you - mention, review request, assignment,
 activity on yours, a thread you commented on - is fetched by url with its
 bundle the first time it is seen, whatever repository, open or closed. A
-watched repository's other traffic stays a **light row** (state, author,
-comment count; no bundle) until it is looked at. That is what reaches a
-question on an issue closed years ago, which no `is:open` search could. One
-kind is asked by url anyway, once: a light row opened before its source's
-floor whose `updated` has passed it (`stirred`). A light row's only clock is
-`updated`, which a label moves, and of the rows it moves only that kind can
-be unread with nothing to read - one opened after the floor is unread for
-its opening. The corpus row it becomes is read off its wake table from then
-on, and dated on first sight by anything but `updated` (`first_seen_at`). What
+watched repository's other traffic arrives as a **light row** (state,
+author, comment count; no bundle) - what reaches a question on an issue
+closed years ago, which no `is:open` search could - and **the same refresh
+asks it by url**: the clock says *that* it moved, the fetch says *what*
+moved. A light row's only clock is `updated`, which a label, a title or a
+push to the base of a stacked pull request moves, so as a light row it is
+dated wrong both ways: julia#37822, opened before its floor, was unread
+with nothing to read for a label; julia#63533 read as moved today for its
+parent's force-push, and seven weeks back once the cursor fetched it
+(2026-12-14). Until then only the first kind was asked (`stirred`), since
+only it could be *unread* wrongly - but the date is the firehose's order
+and its word. The corpus row it becomes is read off its wake table from
+then on, asked again only when a clock says it moved (`stale_by`), and
+dated on first sight by anything but `updated` (`first_seen_at`). Five to
+twenty a day on julia's traffic, forty to a request; one at or under its
+source's floor is read by it and stays light. What
 no clock covers - a push, a label or a draft toggle on an open row of yours
 in a repository nobody polls, on a machine whose token cannot read
 notifications - is asked by url every refresh while it is open (`covered`).
@@ -414,8 +421,8 @@ The rules behind the table, each of which cost a bug:
   pull request closed months ago. Everything compares against `moved_at`; a
   light row has only `updated`, which is why the repo poll asks the
   repository's comment lists before writing one for a closed thing
-  (`quiet_closed`, GitHub 19 below), and why the refresh asks by url a
-  light row from before its floor that stirred (`stirred`, "The corpus").
+  (`quiet_closed`, GitHub 19 below), and why the refresh asks every light
+  row that moved by url (`light`, "The corpus").
 - **Not in the table, on purpose:** `mergeable`, `unresolved`, labels,
   milestones, title edits, back to draft (the author withdrawing the claim,
   like a request withdrawn), a team being asked (the token cannot see it).
