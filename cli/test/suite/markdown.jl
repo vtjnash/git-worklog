@@ -263,6 +263,19 @@ end
     # Code in a quote is code: nothing in it is escaped.
     @test esc("> ```\n> a_b :tada:\n> ```") == "> ```\n> a_b :tada:\n> ```"
     @test esc(">     a_b") == ">     a_b"
+
+    # The escape is meant for the inline parser, and HTML never reaches it:
+    # a nanosoldier report's image keeps its url whole, block or inline.
+    img = "<img src=https://x/by_hash/50ce470_vs_5d5a176/summary.png>"
+    for b in (img, "text\n" * img, "<div>\na_b__c\n</div>")
+        @test !any(r -> occursin('\\', String(r.text)) || occursin('\\', r.src),
+                   W.render_md(b, 200))
+    end
+    @test occursin("50ce470_vs_5d5a176", W.render_md(img, 200)[1].src)
+    @test occursin("a_b__c", join((r.src for r in W.render_md("<div>\na_b__c\n</div>", 80)), "\n"))
+    # Prose beside it is still escaped, and still drawn as written.
+    @test rstrip(unstyled(W.render_md("a <span>x</span> deliver_result and connect_to_peer", 80)[1].text)) ==
+          "a <span>x</span> deliver_result and connect_to_peer"
 end
 
 @testset "span highlighting" begin
@@ -332,7 +345,7 @@ end
     W.nodelines(n, 40)
     @test length(n.srcs) > 1 && allequal(sr for (_, sr) in n.srcs)
     @test [p for (p, _) in n.srcs] == [0; ones(Int, length(n.srcs) - 1)]
-    @test startswith(n.srcs[1][2], "• an item")
+    @test startswith(n.srcs[1][2], "- an item")
     # A code block inside a list is drawn at the item's indent, its background
     # padded to the pane, rather than as a panel beside the bullet.
     W.load_theme!(THEME_DEFAULT)

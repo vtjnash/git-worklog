@@ -1235,6 +1235,11 @@ wrong reaches the screen unless it is corrected before the parse
   CommonMark forbids; it takes two to pair, so `deliver_result and
   connect_to_peer` loses both. `escape_source` escapes them outside code.
   Filed, with a fix, as JuliaLang/julia#63081 (open).
+- HTML is kept as it was written from 1.14, a block (`HTMLBlock`, a line
+  that opens with a tag, through the blank line) or inline (`HTMLInline`), so
+  the inline parser never reads the `\_` that `escape_source` put in it: a
+  nanosoldier report's `<img src=…/50ce470_vs_5d5a176/…>` drew with
+  backslashes in its url. `unescape_html!` takes them back out of the tree.
 - A table column with no colon in its `---` is `:r` (`default_align`), and
   `Table` has no way to say none; GitHub draws it left. `parse_gfm` parses
   with a copy of the default flavor whose table parser reads the row again.

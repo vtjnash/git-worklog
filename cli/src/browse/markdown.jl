@@ -544,6 +544,31 @@ function escape_source(md::AbstractString)
     String(take!(out))
 end
 
+"""HTML in a parsed body, block and inline, with the `\\_` that
+`escape_source` put between two letters of it taken back out. The stdlib keeps
+HTML as it was written from 1.14, so the escape meant for its inline parser
+was never read as one, and `<img src=…/by_hash/50ce470_vs_5d5a176/…>` - every
+nanosoldier report - drew a url with backslashes in it. Undone here rather
+than not made: which lines are HTML is the parser's to say, and saying it in
+`escape_source` would be a second parser of it. A `\\_` written so inside a
+tag is taken out with them: the two cannot be told apart after the escape,
+and a backslash in a url is the rarer of them by far."""
+function unescape_html!(x)
+    unesc(s) = replace(s, r"(?<=[\p{L}\p{N}_])\\_(?=[\p{L}\p{N}_]|\\_)" => "_")
+    @static if isdefined(Markdown, :HTMLBlock)
+        x isa Markdown.HTMLBlock && return (x.content .= unesc.(x.content); x)
+        x isa Markdown.HTMLInline && return (x.content = unesc(x.content); x)
+    end
+    if x isa AbstractVector
+        foreach(unescape_html!, x)
+    elseif x isa Markdown.MD || x isa Markdown.MarkdownElement
+        for f in fieldnames(typeof(x))
+            isdefined(x, f) && unescape_html!(getfield(x, f))
+        end
+    end
+    x
+end
+
 """
     render_md(body, w; pad = true) -> Vector{TermInput.MDRow}
 
@@ -563,7 +588,8 @@ the raw text, wrapped.
 """
 function render_md(body::AbstractString, w::Int; pad::Bool = true)
     try
-        markdown_rows(parse_gfm(escape_source(body)), w; style = MD_STYLE[], breaks = true, pad)
+        md = unescape_html!(parse_gfm(escape_source(body)))
+        markdown_rows(md, w; style = MD_STYLE[], breaks = true, pad)
     catch e
         logerror!(e, catch_backtrace(), "render_md")
         rs = TermInput.MDRow[]
