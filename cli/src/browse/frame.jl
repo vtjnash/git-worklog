@@ -84,7 +84,7 @@ function detail_pane(st::BState, it::Union{Nothing,Item}, rw::Int, rh::Int, focu
             end
             isempty(hs) && continue
             rrows[i + st.hdr] = Row(r.node, r.header, hlspan(r.text, hs, THEME.match_bg),
-                                    r.src, r.part, r.gutter)
+                                    r.src, r.part, r.gutter, r.written, r.fence)
         end
     end
     for i in 1:length(nrows)
@@ -99,7 +99,7 @@ function detail_pane(st::BState, it::Union{Nothing,Item}, rw::Int, rh::Int, focu
         bg = insel ? THEME.select_bg : cur ? THEME.cursor_active_bg : header_bg(st, r)
         bg == Face() && continue
         rrows[i + st.hdr] = Row(r.node, r.header, hlrow(rowpad(r.text, riw), bg),
-                                r.src, r.part, r.gutter)
+                                r.src, r.part, r.gutter, r.written, r.fence)
     end
     rvis, st.ntop = window(rrows, st.nrow + st.hdr, st.ntop, rh - 2)
     # The hunk header pinned over the top row while the hunk is scrolled under

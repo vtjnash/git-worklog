@@ -348,7 +348,7 @@ end
     W.nodelines(n, 40)
     @test length(n.srcs) > 1 && allequal(sr for (_, sr) in n.srcs)
     @test [p for (p, _) in n.srcs] == [0; ones(Int, length(n.srcs) - 1)]
-    @test startswith(n.srcs[1][2], "- an item")
+    @test startswith(n.srcs[1][2], "• an item") && startswith(n.srcs[1][3], "- an item")
     # A code block inside a list is drawn at the item's indent, its background
     # padded to the pane, rather than as a panel beside the bullet.
     W.load_theme!(THEME_DEFAULT)
@@ -361,4 +361,23 @@ end
     @test filter(!isempty, lines("## a `b` c")) == ["a `b` c"]
     # A quote keeps its bar on every row it wraps to.
     @test all(l -> startswith(l, "│"), lines("> " * "quoted words "^10, 40))
+end
+
+@testset "a copy is the markdown it was written as" begin
+    ns = W.body_nodes!(W.Node[], "h", "Some **bold** text:\n\n```julia\nf(x) = 1\n```\n\n- a `b`\n- c\n\n> quoted", "", true)
+    rs = W.rows(ns, 80)
+    body = [r for r in rs if !(r.header && r.node == 1)]
+    copy(rs) = W.TermInput.copytext(W.copylines(ns, rs))
+    # Across the lifted block: its fences come back in place of its header.
+    @test copy(body) == "Some **bold** text:\n```julia\nf(x) = 1\n```\n- a `b`\n- c\n\n> quoted"
+    # All inside it: the code alone.
+    code = [r for r in rs if !isempty(r.fence)]
+    @test !isempty(code) && copy(code) == "f(x) = 1"
+    hdr = findfirst(r -> r.header && haskey(ns[r.node].meta, "lang"), rs)
+    @test copy(rs[hdr:hdr+1]) == "f(x) = 1"
+    # The rows a search or a click reads are still what is drawn.
+    @test any(r -> r.src == "• a `b`" && r.written == "- a `b`", rs)
+    # The header's copy mark takes the comment and what is nested in it.
+    @test W.node_text(ns, 1, 80) == "Some **bold** text:\n\n```julia\nf(x) = 1\n```\n\n- a `b`\n- c\n\n> quoted"
+    @test W.node_text(ns, 2, 80) == "f(x) = 1"
 end

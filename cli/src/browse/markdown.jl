@@ -609,6 +609,14 @@ function render_md(body::AbstractString, w::Int; pad::Bool = true)
     end
 end
 
+"""The line that opens a fenced block of `code` in `lang`: a backtick more than
+the longest run of them that starts a line of it, so the block cannot be
+closed from inside."""
+function codefence(code::AbstractString, lang::AbstractString)
+    longest = maximum((length(m.match) for m in eachmatch(r"^ {0,3}`{3,}"m, code)); init = 2)
+    string("`"^(longest + 1), lang)
+end
+
 "Render a node's body at width `w`, cached - markdown is too slow to redo per frame."
 function nodelines(n::Node, w::Int)
     n.cw == w && return n.cache
@@ -664,21 +672,24 @@ function nodelines(n::Node, w::Int)
     # The references in it are links, row by row, once the rows are final:
     # prose and plain text, never a diff, whose lines are code.
     repo = n.kind === :diff ? "" : jstr(n.meta, :repo, "")
-    out, srcs = Styled[], Tuple{Int,String}[]
+    out, srcs = Styled[], Tuple{Int,String,String,String}[]
     for r in mdrows
         push!(out, autolink(r.text, repo))
-        push!(srcs, (r.first ? 0 : 1, r.src))
+        push!(srcs, (r.first ? 0 : 1, r.src, r.written, r.fence))
     end
+    # A block lifted out of a comment was written between fences, which a
+    # copy that goes outside it puts back (`TermInput.copytext`).
+    fence = n.kind === :plain && haskey(n.meta, "lang") ? codefence(n.raw, jstr(n.meta, :lang, "")) : ""
     for (idx, l) in enumerate(lines)
         (first_of, src) = srcline[idx]
         ws = rowwidth(l) <= w ? [l] : rowwrap(l, w)
         for (j, x) in enumerate(ws)
             push!(out, autolink(x, repo))
-            push!(srcs, (first_of && j == 1 ? 0 : 1, src))
+            push!(srcs, (first_of && j == 1 ? 0 : 1, src, src, fence))
         end
     end
     if n.kind === :md && !isempty(n.urls)
-        push!(out, row("")); push!(srcs, (0, ""))
+        push!(out, row("")); push!(srcs, (0, "", "", ""))
         for (i, u) in enumerate(n.urls)
             # The hyperlink is made *here*, where the url and the text standing
             # for it are both in hand, rather than by matching that text in the
@@ -691,7 +702,8 @@ function nodelines(n::Node, w::Int)
                        faced(osc8(u, shortlink(u, max(20, w - 8))), THEME.url))
             # The whole URL, not the elided form on screen: a shortened link is
             # the one thing on the row that is useless once pasted.
-            push!(srcs, (0, string("[", i, "] ", u)))
+            fn = string("[", i, "] ", u)
+            push!(srcs, (0, fn, fn, ""))
         end
     end
     n.cache = out
@@ -719,8 +731,11 @@ struct Row
     part::Int
     gutter::Styled   # a mark drawn over the pane's left border on this row,
                      # or nothing: a comment hanging off a line of a diff
+    written::String  # `src` as it was written, which a copy has: `- ` for `• `
+    fence::String    # the fence of the code block the row is in, or nothing
 end
-Row(node, header, text, src, part) = Row(node, header, text, src, part, row(""))
+Row(node, header, text, src, part, gutter = row("")) =
+    Row(node, header, text, src, part, gutter, src, "")
 
 """The mark drawn at the right-hand end of a header, and clicked to copy the
 node whole. Two joined squares, which is what everything else draws for this."""
@@ -762,8 +777,8 @@ function rows(nodes::Vector{Node}, w::Int, marks::Bool = false;
         # instead of a header of its own.
         if isbare(n)
             for (j, l) in enumerate(nodelines(n, iw))
-                (part, src) = n.srcs[j]
-                push!(out, Row(i, false, pad * l, src, part))
+                (part, src, written, fence) = n.srcs[j]
+                push!(out, Row(i, false, pad * l, src, part, row(""), written, fence))
             end
             continue
         end
@@ -847,11 +862,11 @@ function rows(nodes::Vector{Node}, w::Int, marks::Bool = false;
         hm = n.kind === :diff ? hunk_marks(n) : nothing
         k = 0
         for (j, l) in enumerate(ls)
-            (part, src) = n.srcs[j]
+            (part, src, written, fence) = n.srcs[j]
             part == 0 && (k += 1)
             m = (hm === nothing || part != 0) ? nothing : get(hm, k, nothing)
             g = (m === nothing || m[1] == 0) ? row("") : faced("💬", THEME.accent)
-            push!(out, Row(i, false, pad * l, src, part, g))
+            push!(out, Row(i, false, pad * l, src, part, g, written, fence))
         end
     end
     out

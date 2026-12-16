@@ -19,9 +19,11 @@ mutable struct Node
     cw::Int
     urls::Vector{String}    # link targets pulled out of the body
     meta::Dict{String,Any}  # hunk file and ranges, expansion counts
-    srcs::Vector{Tuple{Int,String}}  # per cached row: which display row of its
-                                     # logical line it is, and that line's plain
-                                     # text - together, what a yank rebuilds
+    srcs::Vector{Tuple{Int,String,String,String}}
+                            # per cached row: which display row of its logical
+                            # line it is, that line as drawn, as written, and
+                            # the fence of the code block it is in - what a
+                            # yank rebuilds, `TermInput.MDRow`'s fields
     depth::Int              # nesting, drawn as indentation. The list is flat -
                             # a `<details>` block is a sibling that draws inset
                             # rather than a child, which is all the nesting the
@@ -29,7 +31,7 @@ mutable struct Node
 end
 Node(h, raw, kind, open, depth = 0) =
     Node(row(h), String(raw), kind, open, Styled[], -1, String[], Dict{String,Any}(),
-         Tuple{Int,String}[], depth)
+         Tuple{Int,String,String,String}[], depth)
 
 """Is this node prose carrying on from the block above it?
 

@@ -243,6 +243,13 @@ One line out per *logical* line covered: a paragraph the pane wrapped across
 five rows comes back as the single line it was written as, without the borders
 between panes and without the colours. A selection that begins partway into a
 wrapped line still takes the whole line, because the wrap point is ours.
+
+As it was *written*, which is not as it is drawn: a list's `- `, a quote's
+`> `, the `**` round a bold span, and the fences round a code block when the
+copy goes outside it - `TermInput.copytext`, which leaves a copy all inside
+one block its code alone. The header of a block lifted out of a comment
+(`julia  9 lines`) is ours, and stands for the fence: it is left out of a
+copy that takes any line of the block.
 """
 function selection_text(st::BState, w::Int)
     r = selrange(st)
@@ -250,11 +257,20 @@ function selection_text(st::BState, w::Int)
     rs = rows(st.nodes, w)
     isempty(rs) && return ""
     a, b = clamp(r[1], 1, length(rs)), clamp(r[2], 1, length(rs))
-    out = String[]
-    for i in a:b
-        (i == a || rs[i].part == 0) && push!(out, rs[i].src)
+    TermInput.copytext(copylines(st.nodes, rs[a:b]))
+end
+
+"""The `(written, fence)` of each logical line among `rs`, for `copytext`: the
+first row of each, and the first row of all even partway into its line."""
+function copylines(nodes::Vector{Node}, rs::AbstractVector{Row})
+    fenced = Set(r.node for r in rs if !r.header && !isempty(r.fence))
+    out = Tuple{String,String}[]
+    for (k, r) in enumerate(rs)
+        (k == 1 || r.part == 0) || continue
+        r.header && r.node in fenced && haskey(nodes[r.node].meta, "lang") && continue
+        push!(out, (r.written, r.fence))
     end
-    join(out, "\n")
+    out
 end
 
 """Lay a background under a whole row: the row's own faces are merged over
@@ -455,16 +471,18 @@ function node_text(nodes::Vector{Node}, i::Int, w::Int)
             push!(idx, j)
         end
     end
-    out = String[]
+    out = Tuple{String,String}[]
     for j in idx
         nj = nodes[j]
         nodelines(nj, max(20, w - 2 * nj.depth))    # which is what fills `srcs`
-        isempty(out) || push!(out, "")
-        for (part, src) in nj.srcs
-            part == 0 && push!(out, src)
+        isempty(out) || push!(out, ("", ""))
+        for (part, _, written, fence) in nj.srcs
+            part == 0 && push!(out, (written, fence))
         end
     end
-    join(out, "\n")
+    # A block lifted out of the comment is fenced again, as it was written;
+    # copied from its own header, it is the code alone.
+    TermInput.copytext(out)
 end
 
 """Put text on the clipboard.

@@ -335,11 +335,12 @@ end
     @test !st.nodes[1].open
 
     # What the mark copies is what folding that header would hide: the node and
-    # everything nested under it, bodies only. A hunk is the exception - what is
-    # nested under one is a conversation about the code, not part of it.
+    # everything nested under it, bodies only, as written - the block lifted
+    # out of the prose fenced again. A hunk is the exception - what is nested
+    # under one is a conversation about the code, not part of it.
     split_ = W.body_nodes("bob  2026-08-02   prose then code",
                           "before\n\n```julia\nx = 1\n```\n\nafter", "http://x", true)
-    @test W.node_text(split_, 1, 80) == "before\n\nx = 1\n\nafter"
+    @test W.node_text(split_, 1, 80) == "before\n\n```julia\nx = 1\n```\n\nafter"
     @test W.node_text(split_, 2, 80) == "x = 1"
 
     # A fenced block is a node with a header of its own, so it has a mark of its
