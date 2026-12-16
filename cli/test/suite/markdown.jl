@@ -124,12 +124,15 @@ end
     @test render("`deliver_result` in code stays") == "`deliver_result` in code stays"
     @test render("mixed `a_b` and c_d_e here") == "mixed `a_b` and c_d_e here"
 
+    # Escaped only where the parser in hand would make emphasis of it; the
+    # renders above hold either way.
     esc = W.escape_source
-    @test esc("a_b") == "a\\_b"
+    u = W.INWORD_EMPHASIS ? "\\_" : "_"
+    @test esc("a_b") == "a$(u)b"
     @test esc("_leading and trailing_") == "_leading and trailing_"
     @test esc("```\nkeep_me\n```") == "```\nkeep_me\n```"          # fenced
     @test esc("    keep_me indented") == "    keep_me indented"    # indented
-    @test esc("`keep_me` but not_this") == "`keep_me` but not\\_this"
+    @test esc("`keep_me` but not_this") == "`keep_me` but not$(u)this"
     @test esc("") == ""
 
     # Braces written as prose survive too. Term's markup was `{...}`, and it

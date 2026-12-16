@@ -1234,7 +1234,8 @@ wrong reaches the screen unless it is corrected before the parse
 - `Markdown.parse` opens emphasis on an underscore inside a word, which
   CommonMark forbids; it takes two to pair, so `deliver_result and
   connect_to_peer` loses both. `escape_source` escapes them outside code.
-  Filed, with a fix, as JuliaLang/julia#63081 (open).
+  Fixed by JuliaLang/julia#63081, in 1.14; `INWORD_EMPHASIS` asks the
+  parser in hand, so the escape is made only where it is still wanted.
 - HTML is kept as it was written from 1.14, a block (`HTMLBlock`, a line
   that opens with a tag, through the blank line) or inline (`HTMLInline`), so
   the inline parser never reads the `\_` that `escape_source` put in it: a

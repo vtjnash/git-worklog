@@ -441,6 +441,13 @@ function autolink(r::AbstractString, repo::AbstractString)
     x
 end
 
+"""Whether the stdlib's parser opens emphasis on an underscore inside a word,
+and `escape_source` has to escape one there: asked of the parser when this is
+loaded, so a Julia with JuliaLang/julia#63081, released or backported, is
+spared the escape and `unescape_html!` has nothing to undo."""
+const INWORD_EMPHASIS =
+    any(x -> x isa Markdown.Italic, Markdown.parse("a_b and c_d").content[1].content)
+
 """Protect text from the markup that would eat it, and spell what GitHub
 spells.
 
@@ -451,7 +458,9 @@ to pair, so a single identifier survives and a comment mentioning two does not -
 which is why this is easy to miss and why most comments hit it. CommonMark
 forbids it: a `_` may open emphasis only if it is left-flanking and either not
 right-flanking or preceded by punctuation, and one with a letter each side is
-both and neither. GitHub renders the name intact.
+both and neither. GitHub renders the name intact. Fixed in the stdlib by
+JuliaLang/julia#63081 (1.14), and done here only where the parser in hand
+still does it - `INWORD_EMPHASIS`, asked of the parser itself.
 
 **Not braces.** Term's markup is `{...}`, and before 2.2.1 `apply_style`
 deleted anything in prose that looked like a tag, so this doubled them - Term's
@@ -531,7 +540,7 @@ function escape_source(md::AbstractString)
                 write(out, replace(EMOJI[m[1]], '\ufe0f' => ""))
                 i += ncodeunits(m.match)
                 continue
-            elseif !incode && c == '_' &&
+            elseif INWORD_EMPHASIS && !incode && c == '_' &&
                    i > firstindex(line) && isword(line[prevind(line, i)]) &&
                    nextind(line, i) <= lastindex(line) && isword(line[nextind(line, i)])
                 write(out, "\\_")
