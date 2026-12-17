@@ -187,6 +187,17 @@ end
         @test length(sets) == 3 && "mat" in sets[1] && !("licence" in sets[1]) &&
               sets[2] == Set(["zork"])
         @test W.login() in sets[3] && lowercase(it.author) in sets[3]
+        # A url not downloaded yet is no list; once it is, it is read, and
+        # nothing is asked of the network for it again.
+        url = "https://example.invalid/words.txt"
+        spelling([url], ["zork"])
+        @test isempty(W.spelling_words(st, it))
+        mkpath(dirname(W.wordsfile(url)))
+        write(W.wordsfile(url), "licence\n---\nteh\n")
+        @test "teh" in first(W.spelling_words(st, it))
+        @test W.fetch_wordlists!() == 0
+        empty!(W.WORDLISTS)
+        spelling([list], ["zork"])
 
         # The comment composer is handed them, and draws what none of them
         # has in the theme's `misspelt` - and not what is in a code span.

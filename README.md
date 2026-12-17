@@ -256,9 +256,10 @@ or wider, with `tab` between them.
 - A word no word list has is underlined where it is written - marked, never
   corrected, and not while the cursor is still in it. Code blocks, code
   spans, urls and paths are skipped, and the logins the list knows count as
-  words. The lists are `[spelling] lists` in `config.toml`, the `wordlists`
-  artifact `Pkg.instantiate` fetches (`cli/wordlists.jl` makes it); your
-  own words are `[spelling] words` in `data/config.toml`.
+  words. The lists are `[spelling] lists` in `config.toml`: by name from the
+  `wordlists` artifact `Pkg.instantiate` fetches (`cli/wordlists.jl` makes
+  it), by url - downloaded once at a launch into `data/cache/words/` - or
+  by path. Your own words are `[spelling] words` in `data/config.toml`.
 
 **A hosted pane** (`t`, `T`) takes every key except the prefix `^]`:
 

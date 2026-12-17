@@ -2032,10 +2032,14 @@ Each of the following returns success and the wrong answer:
   (`browse/spelling.jl`), and nothing until a list has been read, since
   logins alone would mark every word. Not `/usr/share/dict/words`: Debian
   installs one only with a package, Windows has none, and which list a
-  machine happened to have would decide what is marked. The lists are an
-  artifact, `wordlists`, fetched by `Pkg.instantiate` - a download at the
-  launch was a day's first composer marking nothing, and the network asked
-  from the browser for something install already asks for. The database's
+  machine happened to have would decide what is marked. The default lists
+  are an artifact, `wordlists`, fetched by `Pkg.instantiate` and shared by
+  every project on the machine - a download at the launch was a day's first
+  composer marking nothing, and the network asked from the browser for
+  something install already asks for. A url stays for a list of the user's
+  own: downloaded at the launch, never when a composer opens, since a key
+  press does not wait on the network and the suite and the precompile
+  workload open composers with none. The database's
   own releases are hunspell zips, stems and affix rules, so the artifact is
   the plain lists its site makes, released on TermInput.jl. **What is prose
   is the parser's**: the stdlib's tree, walked in document order against the

@@ -6,7 +6,9 @@
 #
 #   * the word lists `[spelling] lists` names - a list of the `wordlists`
 #     artifact by name, which `Pkg.instantiate` fetched with everything else
-#     (`cli/wordlists.jl` makes it), or a file on this machine by its path;
+#     (`cli/wordlists.jl` makes it) and every project on the machine shares;
+#     a url of your own, downloaded once by the browser's launch into
+#     `cache/words/`; or a file on this machine by its path;
 #   * `[spelling] words`, yours, written down in your config;
 #   * the people the list knows - every author, you, and whoever the item
 #     names - since a login is a word anybody writing to them spells.
@@ -28,10 +30,17 @@ function wordlists_dir()
     Artifacts.artifact_exists(h) ? Artifacts.artifact_path(h) : nothing
 end
 
-"""Where the list `src` is read from: a path, when it looks like one, and
-otherwise the artifact's list of that name - `en_US`, `en_US-hacker` - or
-`nothing` when there is no artifact to look in."""
+isurl(src::AbstractString) = occursin(r"^https?://", src)
+
+"Where a list downloaded from a url is kept: in the cache, which is safe to lose, by its url."
+wordsfile(src::AbstractString) =
+    joinpath(cachedir(), "words", bytes2hex(sha256(src))[1:32] * ".txt")
+
+"""Where the list `src` is read from: a url's download, a path when it looks
+like one, and otherwise the artifact's list of that name - `en_US`,
+`en_US-hacker` - or `nothing` when there is no artifact to look in."""
 function wordspath(src::AbstractString)
+    isurl(src) && return wordsfile(src)
     (occursin('/', src) || occursin('\\', src) || startswith(src, '~')) && return expanduser(src)
     d = wordlists_dir()
     d === nothing ? nothing : joinpath(d, string(src, ".txt"))
@@ -57,7 +66,7 @@ function read_words(text::AbstractString)
 end
 
 """The list `src` names, or `nothing` while there is none to read: an
-artifact not installed, a file that is not there."""
+artifact not installed, a url not downloaded yet, a file that is not there."""
 function wordlist(src::String)
     s = get(WORDLISTS, src, nothing)
     s === nothing || return s
@@ -98,3 +107,42 @@ end
 "The words a composer about `it` knows: `spelling_words` with the people the list knows."
 spelling_words(st::BState, it::Item) =
     spelling_words(people(st, it.assignees, [it.author]))
+
+"""
+    fetch_wordlists!() -> Int
+
+Download each list `[spelling] lists` names by url that is not on disk yet, in
+the background - the browser's launch asks, and a composer opened after one
+lands marks by it. How many it started. One that fails is logged and asked
+again at the next launch; for a newer copy of one, delete its file under
+`cache/words/`.
+
+Only a url: the artifact's lists were fetched by `Pkg.instantiate`, with the
+rest of what the program needs. And at the launch, never when a composer
+opens: a key press does not wait on the network, and the suite and the
+precompile workload open composers with none to ask.
+"""
+function fetch_wordlists!()
+    n = 0
+    for src in jstrs(jdict(config(), :spelling), :lists)
+        (isurl(src) && !isfile(wordsfile(src))) || continue
+        fetching(string("words:", src)) do
+            download_words(src)
+        end
+        n += 1
+    end
+    n
+end
+
+"One list, fetched and written where `wordlist` reads it, whole or not at all."
+function download_words(src::String)
+    r = HTTP.request("GET", src, ["User-Agent" => "worklog"];
+                     status_exception = false, retry = false, cookies = false)
+    r.status == 200 || error("word list: HTTP ", r.status, " from ", src)
+    text = String(r.body)
+    isempty(read_words(text)) && error("word list: no words in ", src)
+    f = wordsfile(src)
+    mkpath(dirname(f))
+    write_atomic(f, text)
+    nothing
+end

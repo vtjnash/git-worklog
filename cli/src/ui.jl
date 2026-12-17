@@ -879,6 +879,12 @@ function ui(args = String[], at::DateTime = utcnow())
     # as `u` runs it), and what it brings lands as a reload.
     append!(items, inbox_items(Set(x.url for x in items)))
     append!(items, notice_items())
+    # A word list named by url, once, behind the frame (`fetch_wordlists!`).
+    try
+        fetch_wordlists!()
+    catch e
+        logerror!(e, catch_backtrace(), "word lists")
+    end
     # Straight into the browser: what the lane menu used to choose is now a tag.
     browse(items, "worklog"; behind = first_ ? nothing : refresh_all!)
     0
