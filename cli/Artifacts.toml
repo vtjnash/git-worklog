@@ -1,0 +1,6 @@
+[wordlists]
+git-tree-sha1 = "9fd424bbc140f16968de339e807b0f2a81c9835b"
+
+    [[wordlists.download]]
+    sha256 = "4c38630085ae5d3ec6d5c504143b590c9730961f309d1763ec3a9bcf842cce7b"
+    url = "https://github.com/vtjnash/TermInput.jl/releases/download/wordlists-2026.12.03/wordlists-2026.12.03.tar.gz"

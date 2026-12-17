@@ -160,12 +160,16 @@ end
     @test W.read_words("Licence text\nmore of it\n---\nA\nAA's\ncolor\n\n") ==
           Set(["A", "AA's", "color"])
     @test W.read_words("cat\ndog/S\n") == Set(["cat", "dog"])
+    # A name is the artifact's list, where `Pkg.instantiate` put it; a path
+    # is a file.
+    p = W.wordspath("en_US")
+    @test p === nothing || endswith(p, "en_US.txt")
+    @test W.wordspath("~/w.txt") == expanduser("~/w.txt")
 
     d = mktempdir()
     keep = W.USER_CONFIG[]
     list = joinpath(d, "words.txt")
-    write(list, "the\ncat\nsat\non\nmat\n")
-    url = "https://example.invalid/words.txt"
+    write(list, "licence\n---\nthe\ncat\nsat\non\nmat\n")
     base = read(keep, String)
     spelling(lists, words) = write(W.USER_CONFIG[], string(base, "\n[spelling]\nlists = ",
                                                         repr(lists), "\nwords = ", repr(words), "\n"))
@@ -174,29 +178,23 @@ end
         st = mkstate()
         ctrl = W.Controller(); ctrl.running = true; push!(ctrl.stack, st)
         it = st.items[st.sel]
-        # A url not downloaded yet is no list, and with no list nothing is
+        # A list that cannot be read is no list, and with no list nothing is
         # known - so nothing is marked, rather than everything.
-        spelling([url], ["zork"])
+        spelling([joinpath(d, "none.txt")], ["zork"])
         @test isempty(W.spelling_words(st, it))
-        # Once it is on disk it is read, beside a file read where it is.
-        mkpath(dirname(W.wordsfile(url)))
-        write(W.wordsfile(url), "licence\n---\nteh\n")
-        spelling([url, list], ["zork"])
+        spelling([joinpath(d, "none.txt"), list], ["zork"])
         sets = W.spelling_words(st, it)
-        @test length(sets) == 4 && "teh" in sets[1] && "mat" in sets[2] && sets[3] == Set(["zork"])
-        @test W.login() in sets[4] && lowercase(it.author) in sets[4]
-        # Nothing downloads while every url is on disk and a path is no url.
-        @test W.fetch_wordlists!() == 0
-        empty!(W.WORDLISTS)
+        @test length(sets) == 3 && "mat" in sets[1] && !("licence" in sets[1]) &&
+              sets[2] == Set(["zork"])
+        @test W.login() in sets[3] && lowercase(it.author) in sets[3]
 
         # The comment composer is handed them, and draws what none of them
-        # has in the theme's `misspelt`.
-        spelling([list], ["zork"])
+        # has in the theme's `misspelt` - and not what is in a code span.
         W.compose_action(st, ctrl, it, 80)
         top = ctrl.stack[end]
         ev = top isa W.SideView ? top.inner : top
         @test ev isa W.EditorView && !isempty(ev.ta.words)
-        for c in "the cat zork sat on teh mat "; W.handle!(ev, W.keycode(c), ctrl); end
+        for c in "the cat zork sat on teh mat `qqq` "; W.handle!(ev, W.keycode(c), ctrl); end
         marks = [r.string[a.region] for r in W.render(ev, 80, 20)
                  for a in Base.annotations(r) if a.value == W.THEME.misspelt]
         @test marks == ["teh"]

@@ -467,13 +467,11 @@ end
                 write(Worklog.fetchedfile(), sample_facts())
                 seed_cache("https://github.com/o/r/pull/1")
                 seed_local(Worklog.utcnow())
-                # A word list where the launch would have downloaded it, so
-                # the composers below mark spelling as they do once one has.
+                # A word list for each the config names, as if read, so the
+                # composers below mark spelling whether or not the artifact
+                # is installed where the image is built.
                 for src in Worklog.jstrs(Worklog.jdict(Worklog.config(), :spelling), :lists)
-                    Worklog.isurl(src) || continue
-                    f = Worklog.wordsfile(src)
-                    mkpath(dirname(f))
-                    write(f, "licence\n---\nsome\nwords\n")
+                    Worklog.WORDLISTS[src] = Set(["some", "words"])
                 end
                 its = vcat(Worklog.loaditems(), Worklog.local_items())
                 append!(its, Worklog.inbox_items(Set(x.url for x in its)))
@@ -572,7 +570,7 @@ end
                 # the last one it started - so this is the whole of it however
                 # many keys are pressed above.
                 Worklog.drain_fetches!()
-                # Read from the seed above: the real one is read at run time.
+                # Seeded above: the real ones are read at run time.
                 empty!(Worklog.WORDLISTS)
 
                 # Input decoding, which is a pure function of a byte stream.

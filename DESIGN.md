@@ -2032,10 +2032,17 @@ Each of the following returns success and the wrong answer:
   (`browse/spelling.jl`), and nothing until a list has been read, since
   logins alone would mark every word. Not `/usr/share/dict/words`: Debian
   installs one only with a package, Windows has none, and which list a
-  machine happened to have would decide what is marked - so the default is
-  a url, downloaded at the launch and
-  never when a composer opens: a key press does not wait on the network, and
-  the suite and the precompile workload open composers with none.
+  machine happened to have would decide what is marked. The lists are an
+  artifact, `wordlists`, fetched by `Pkg.instantiate` - a download at the
+  launch was a day's first composer marking nothing, and the network asked
+  from the browser for something install already asks for. The database's
+  own releases are hunspell zips, stems and affix rules, so the artifact is
+  the plain lists its site makes, released on TermInput.jl. **What is prose
+  is the parser's**: the stdlib's tree, walked in document order against the
+  source (`TermInput.prose`), so a code span, a fence, a link's url and a
+  tag are skipped as GitHub reads them and not as a regex guesses; what is
+  left to the word itself is what no parser marks - a bare url, a path, a
+  name with a digit or `_`.
 - **Markdown is drawn by TermInput, from the stdlib's tree** (2026-09-30).
   Term drew it until then, and most of the markdown code here worked around
   the layer in the middle, where Term turned the tree into `{…}` markup and

@@ -52,6 +52,7 @@ import FileWatching
 import StyledStrings: Face, SimpleColor
 import JSON
 import HTTP
+import Artifacts
 using OrderedCollections
 using TermIFrame
 # By name, being public and not exported: the method the pane adds that knows
