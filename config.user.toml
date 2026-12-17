@@ -56,3 +56,7 @@ repos = []
 # here adds a lane or a view, or replaces one of the same key. `'` then the
 # last entry in the browser copies the current filter as a view to paste
 # here.
+
+# [spelling]
+# Words a composer should not mark, which no word list has: names, jargon.
+# words = ["tmux", "worklog"]

@@ -204,6 +204,27 @@ keep_days = 30
 # question being asked again; a conflict stays as long as anything else.
 merge_minutes = 10
 
+[spelling]
+# What a composer knows how to spell: a word of prose that none of these has
+# is underlined where it is written (the theme's `misspelt`), and that is
+# all - no suggestion, nothing changed. Code blocks, code spans, urls and
+# paths are not prose and are not checked, nor a name with a digit or an `_`
+# in it. The logins the list knows are words too, `@` or not.
+#
+# `lists` - word lists, one word to a line. A url is downloaded once, behind
+# the browser's first frame, into `data/cache/words/`: a composer opened
+# before it lands marks nothing, and one after does. Delete the file there
+# for a newer copy. A path is read where it is - `/usr/share/dict/words`,
+# say, where the system has one. An array, so one in `data/config.toml` is
+# the whole list. Empty turns the marking off. The default is the English
+# Speller Database's American list at its default size, with the words
+# programmers use (`special=hacker`); app.aspell.net/create makes others -
+# British spelling, a bigger list - and `download=wordlist` is the url.
+lists = ["https://app.aspell.net/create?max_size=60&spelling=US&max_variant=0&diacritic=both&special=hacker&download=wordlist&encoding=utf-8&format=inline"]
+# `words` - your own, which no list has: names, jargon, the project's words.
+# Read as written and in lower case, as a list's are. Kept in your file.
+words = []
+
 [mouse]
 # How far apart two presses can be, in seconds, and still be one double
 # click - which copies in the list and the thread, and is `↵` in the pickers

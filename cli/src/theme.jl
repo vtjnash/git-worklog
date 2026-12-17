@@ -101,6 +101,8 @@ Base.@kwdef mutable struct Theme
     # Links.
     link::Face = Face()
     url::Face = Face()
+    # A word a composer does not know (`spelling.jl`).
+    misspelt::Face = Face()
 end
 
 """The one theme the program draws in.
@@ -118,7 +120,7 @@ const THEME = Theme()
 const ROLES = fieldnames(Theme)
 
 "The attributes a spec may name."
-const ATTRS = ("bold", "dim", "italic", "underline", "reverse", "strike")
+const ATTRS = ("bold", "dim", "italic", "underline", "curly", "reverse", "strike")
 
 "The eight, in the order the ANSI codes put them."
 const ANSI_COLORS = ("black", "red", "green", "yellow", "blue", "magenta",
@@ -150,7 +152,9 @@ One theme value as what it asks for, in order: `:attr => "bold"`, and
 
 The spec is words, in any order:
 
-  * an attribute - `bold`, `dim`, `italic`, `underline`, `reverse`, `strike`
+  * an attribute - `bold`, `dim`, `italic`, `underline`, `curly` (an
+    underline that waves, where the terminal says it can, and a plain one
+    where it does not), `reverse`, `strike`
   * a colour - one of the eight ANSI names, `bright <name>` for the high eight,
     `0`-`255` for a 256-colour index, or `#rrggbb` / `#rgb` for a direct one
   * `on` in front of a colour, making it the background
@@ -239,6 +243,7 @@ function parse_face(spec::AbstractString)
             v == "dim" ? (kw[:weight] = :light) :
             v == "italic" ? (kw[:slant] = :italic) :
             v == "underline" ? (kw[:underline] = true) :
+            v == "curly" ? (kw[:underline] = (nothing, :curly)) :
             v == "reverse" ? (kw[:inverse] = true) : (kw[:strikethrough] = true)
             continue
         end
@@ -401,10 +406,11 @@ end
 
 `TermInput.CHROME` is their one hook for it, and `TermIFrame` reads the same
 one - the box a hosted program is drawn in and the box a composer is drawn in
-are the same box as far as a theme is concerned. Three roles cover it: a title
-and a focused border are `active`, everything else about a border is `dim`, and
-the option under a picker's cursor is `focus` - and the box is `[markdown]`'s
-`box`. With no theme all three are empty, and the boxes come out as bare
+are the same box as far as a theme is concerned. Four roles cover it: a title
+and a focused border are `active`, everything else about a border is `dim`, the
+option under a picker's cursor is `focus`, and a word a composer does not know
+is `misspelt` - and the box is `[markdown]`'s `box`. With no theme all four are
+empty, and the boxes come out as bare
 characters, which is the whole of what "drawing plain" means for something that
 is drawn in line-art.
 
@@ -415,7 +421,8 @@ video whatever a theme says, because it is the only thing on screen saying
 where typing will go when they come back.
 """
 chrome!() = (TermInput.CHROME[] = (strong = THEME.active, quiet = THEME.dim,
-                                   focus = THEME.focus, box = BOX[]); nothing)
+                                   focus = THEME.focus, misspelt = THEME.misspelt,
+                                   box = BOX[]); nothing)
 
 """Which file the colours come from, or `""` for none.
 

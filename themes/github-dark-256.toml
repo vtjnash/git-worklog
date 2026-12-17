@@ -107,6 +107,12 @@ caret     = "reverse"
 link = "underline"
 url  = "67"
 
+# --- spelling ----------------------------------------------------------------
+# A word in a composer that no word list has (`[spelling]` in config.toml).
+# Under the word and not over it, since it is a word being written, and the
+# mark should be noticed when looked for rather than shouted while typing.
+misspelt = "curly"
+
 # --- markdown ----------------------------------------------------------------
 # As in the light file: GitHub renders headings in the text colour and lets
 # size carry the level, which a terminal cannot, so the weight carries it

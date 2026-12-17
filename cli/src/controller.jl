@@ -1271,12 +1271,14 @@ end
 function EditorView(title, note, onsubmit; initial::AbstractString = "",
                     allow_empty::Bool = false, suggest::AbstractString = "",
                     cycle = nothing, reflow::Bool = false,
-                    filename::AbstractString = "message")
+                    filename::AbstractString = "message",
+                    words::Vector{Set{String}} = Set{String}[])
     hint = string("^s submit · ", isempty(suggest) ? "" : "^r suggestion · ",
                   cycle === nothing ? "" : "^x cycles · ",
                   reflow ? "⌥q rewraps · " : "",
                   "^c copies · ⌥e/^o \$EDITOR · ^w word · ^a/^e line · esc cancel")
-    EditorView(TextArea(title, note; initial = initial, hint = hint, filename = filename),
+    EditorView(TextArea(title, note; initial = initial, hint = hint, filename = filename,
+                        words = words),
                onsubmit, String(suggest), allow_empty, cycle, reflow)
 end
 

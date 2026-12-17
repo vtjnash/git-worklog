@@ -118,7 +118,7 @@ end
         # those from `TermInput.CHROME`, which this sets too.
         @test !occursin(r"\e\[[0-9;]*m", f)
         @test TermInput.CHROME[] == (strong = W.Face(), quiet = W.Face(), focus = W.Face(),
-                                     box = TermInput.BOXES.ROUNDED)
+                                     misspelt = W.Face(), box = TermInput.BOXES.ROUNDED)
         # Still a frame, though: the geometry is not the theme's business.
         @test all(width(l) == 150 for l in split(f, "\n"))
         # Hyperlinks are not colour and stay - OSC 8 is how a url is followed,
@@ -164,7 +164,9 @@ end
     try
         @test isempty(W.load_theme!(THEME_DEFAULT))
         @test TermInput.CHROME[] == (strong = W.THEME.active, quiet = W.THEME.dim,
-                                     focus = W.THEME.focus, box = TermInput.BOXES.ROUNDED)
+                                     focus = W.THEME.focus, misspelt = W.THEME.misspelt,
+                                     box = TermInput.BOXES.ROUNDED)
+        @test W.THEME.misspelt == W.Face(underline = (nothing, :curly))
         st = W.MD_STYLE[]
         # The same spec language as every role, each a face.
         @test st.h1 == W.parse_face("bold blue") && st.blockquote == W.parse_face("blue")

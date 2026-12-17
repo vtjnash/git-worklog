@@ -152,6 +152,7 @@ include("browse/mouse.jl")        # `onmouse!`
 include("browse/search.jl")       # `/`
 include("browse/history.jl")      # `\`` and `~`: where the reader has been
 include("browse/writing.jl")      # comments, reviews, labels, snoozes, archive
+include("browse/spelling.jl")     # the words a composer knows, to mark the rest
 include("browse/checkout.jl")     # which local checkout an item's work is in
 include("browse/items.jl")        # imported items and adopted branches
 include("browse/sessions.jl")     # the editor, the note, and hosted programs

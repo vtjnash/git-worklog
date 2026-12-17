@@ -2024,6 +2024,18 @@ Each of the following returns success and the wrong answer:
   declines, since GitHub's copy is the better answer than a wrong one.
 - **`^u` kills to the start of the line** (readline), not the whole line.
 - **The mouse is owned**, `m` gives it back.
+- **Spelling is marked, never corrected, and the words are the host's**
+  (2026-12-17). TermInput's `TextArea` takes `words`, a list of sets, and
+  underlines a word of prose none of them has (`misspelt`); it suggests
+  nothing and owns no dictionary. `wl` hands it the lists `[spelling]`
+  names, the user's own words and the logins the list knows
+  (`browse/spelling.jl`), and nothing until a list has been read, since
+  logins alone would mark every word. Not `/usr/share/dict/words`: Debian
+  installs one only with a package, Windows has none, and which list a
+  machine happened to have would decide what is marked - so the default is
+  a url, downloaded at the launch and
+  never when a composer opens: a key press does not wait on the network, and
+  the suite and the precompile workload open composers with none.
 - **Markdown is drawn by TermInput, from the stdlib's tree** (2026-09-30).
   Term drew it until then, and most of the markdown code here worked around
   the layer in the middle, where Term turned the tree into `{…}` markup and

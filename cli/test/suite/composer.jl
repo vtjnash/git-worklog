@@ -152,3 +152,56 @@ end
     @test ev isa W.EditorView && ev.filename == "MERGE_MSG"
     @test W.EditorView("Comment on r#1", "", identity).filename == "message"
 end
+
+@testset "a composer marks the words its lists do not have" begin
+    # The marking is TermInput's (`misspelt`); what is this program's is which
+    # words are known - the lists `[spelling]` names, your own, and the people
+    # the list knows - and that nothing is marked before a list is read.
+    @test W.read_words("Licence text\nmore of it\n---\nA\nAA's\ncolor\n\n") ==
+          Set(["A", "AA's", "color"])
+    @test W.read_words("cat\ndog/S\n") == Set(["cat", "dog"])
+
+    d = mktempdir()
+    keep = W.USER_CONFIG[]
+    list = joinpath(d, "words.txt")
+    write(list, "the\ncat\nsat\non\nmat\n")
+    url = "https://example.invalid/words.txt"
+    base = read(keep, String)
+    spelling(lists, words) = write(W.USER_CONFIG[], string(base, "\n[spelling]\nlists = ",
+                                                        repr(lists), "\nwords = ", repr(words), "\n"))
+    try
+        W.USER_CONFIG[] = joinpath(d, "config.toml")
+        st = mkstate()
+        ctrl = W.Controller(); ctrl.running = true; push!(ctrl.stack, st)
+        it = st.items[st.sel]
+        # A url not downloaded yet is no list, and with no list nothing is
+        # known - so nothing is marked, rather than everything.
+        spelling([url], ["zork"])
+        @test isempty(W.spelling_words(st, it))
+        # Once it is on disk it is read, beside a file read where it is.
+        mkpath(dirname(W.wordsfile(url)))
+        write(W.wordsfile(url), "licence\n---\nteh\n")
+        spelling([url, list], ["zork"])
+        sets = W.spelling_words(st, it)
+        @test length(sets) == 4 && "teh" in sets[1] && "mat" in sets[2] && sets[3] == Set(["zork"])
+        @test W.login() in sets[4] && lowercase(it.author) in sets[4]
+        # Nothing downloads while every url is on disk and a path is no url.
+        @test W.fetch_wordlists!() == 0
+        empty!(W.WORDLISTS)
+
+        # The comment composer is handed them, and draws what none of them
+        # has in the theme's `misspelt`.
+        spelling([list], ["zork"])
+        W.compose_action(st, ctrl, it, 80)
+        top = ctrl.stack[end]
+        ev = top isa W.SideView ? top.inner : top
+        @test ev isa W.EditorView && !isempty(ev.ta.words)
+        for c in "the cat zork sat on teh mat "; W.handle!(ev, W.keycode(c), ctrl); end
+        marks = [r.string[a.region] for r in W.render(ev, 80, 20)
+                 for a in Base.annotations(r) if a.value == W.THEME.misspelt]
+        @test marks == ["teh"]
+    finally
+        W.USER_CONFIG[] = keep
+        empty!(W.WORDLISTS)
+    end
+end

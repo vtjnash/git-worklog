@@ -120,6 +120,12 @@ caret     = "reverse"
 link = "underline"
 url  = "25"
 
+# --- spelling ----------------------------------------------------------------
+# A word in a composer that no word list has (`[spelling]` in config.toml).
+# Under the word and not over it, since it is a word being written, and the
+# mark should be noticed when looked for rather than shouted while typing.
+misspelt = "curly"
+
 # --- markdown ----------------------------------------------------------------
 # The markdown in a comment body. GitHub renders headings in the text colour
 # and not in a colour of their own - only h6 is muted - which works on a page

@@ -13,7 +13,8 @@
 #
 # The value is words, in any order:
 #
-#   * an attribute — `bold`, `dim`, `italic`, `underline`, `reverse`
+#   * an attribute — `bold`, `dim`, `italic`, `underline`, `curly` (an
+#     underline that waves, where the terminal can), `reverse`
 #   * a colour — `black red green yellow blue magenta cyan white`,
 #     `bright <name>` for the high eight, or `0`-`255` for a 256-colour index
 #   * `on` in front of a colour, making it the background
@@ -127,6 +128,12 @@ caret     = "reverse"
 # out of its markdown links are listed.
 link = "underline"
 url  = "blue"
+
+# --- spelling ----------------------------------------------------------------
+# A word in a composer that no word list has (`[spelling]` in config.toml).
+# Under the word and not over it, since it is a word being written, and the
+# mark should be noticed when looked for rather than shouted while typing.
+misspelt = "curly"
 
 # --- markdown ----------------------------------------------------------------
 # Every comment body is markdown, and this is what it is drawn in: the six

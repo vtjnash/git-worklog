@@ -303,7 +303,7 @@ function compose_action(st::BState, ctrl::Controller, it::Item, iw::Int)
         # it - and re-reading would cost the fetch and show the same page.
         isempty(r) && (touch!(it.url); kind === :line || reread!(st))
         isempty(r) ? nothing : Unsent(r)    # a failure keeps the composer open
-    end; suggest = suggest))
+    end; suggest = suggest, words = spelling_words(st, it)))
 end
 
 """One draft review, as the browser holds it.
@@ -548,7 +548,7 @@ function review_action(st::BState, ctrl::Controller, it::Item)
             b -> begin
                 r = send_review!(st, it, held, ev, b)
                 isempty(r) ? nothing : Unsent(r)    # a failure keeps the composer open
-            end; allow_empty = optional))
+            end; allow_empty = optional, words = spelling_words(st, it)))
     end; numbered = true, filter = false))
 end
 
@@ -765,6 +765,7 @@ function merge_compose(st::BState, ctrl::Controller, it::Item, ms,
                     # The text is a commit message, and the name is how an
                     # editor is told so: vim picks `gitcommit` by basename.
                     filename = "MERGE_MSG", reflow = true,
+                    words = spelling_words(st, it),
                     cycle = length(ms.methods) == 1 ? nothing :
                             (v, dir) -> merge_cycle!(v, ctrl, ms, cur, dir, it.labels, au))
     push_beside!(ctrl, st, ev)
