@@ -269,12 +269,11 @@ the second time.
 ## 16. `T` after `claude` exits
 
 In a `T` pane, exit `claude`. Pass: its farewell stays on screen as it
-was (tmux's `Pane is dead` line under it until 2026-10-14; see TODO,
-Unverified), the footer says `exited with status 0 · q clears it` within
-about a second, and `q` closes the pane and ends the session - as after
-`exit` in a `t` shell. Fail is the footer never changing,
-or the pane taking no key but `^]K` (DESIGN, tmux: a child that exits keeps
-its pane).
+was (tmux's `Pane is dead` line under it until 2026-10-14; see 35), the
+footer says `exited with status 0 · q clears it` within about a second, and
+`q` closes the pane and ends the session - as after `exit` in a `t` shell.
+Fail is the footer never changing, or the pane taking no key but `^]K`
+(DESIGN, tmux: a child that exits keeps its pane).
 
 *2026-09-25*: pass, as it then was - `session ended`, and any key closed
 the pane. *2026-10-14*: pass as it reads now, with the pane kept - see 31.
@@ -495,3 +494,55 @@ and with the list quiet (`tab`). A terminal that draws East Asian ambiguous
 characters wide would put `⊙` in two columns; none here does.
 
 *2026-12-11*: pass, VS Code from a Mac (xterm.js).
+
+## 33. The mouse, after a terminal is reattached
+
+In VS Code with `wl` open, *Developer: Reload Window*, or let Remote-SSH
+reconnect. Back in the terminal, without pressing anything:
+
+- click a row in the list, at a column past 77 as well. Pass: the cursor
+  lands where clicked, no stray keys act, the mouse stays on (no `mouse off`
+  in the status line), and a drag selects.
+- the same in a `t` pane running `cat -A`. Pass: a drag is copy mode, and
+  nothing of `^[[M` is printed.
+
+Fail is every click coming as X10, which it did until `m` was pressed twice
+(2026-11-07): VS Code's restore replays `?1002h` and not `?1006h`.
+
+*2026-12-18*: pass.
+
+## 34. A hunk's function, and its header pinned
+
+Under `d`, on a diff with a hunk taller than the pane:
+
+- each hunk's header is `file  @@ 12,5 @@  +3 -1`, and the function git
+  names over it is on the row below, in the column the hunk's lines are in,
+  quiet.
+- `j` into the tall hunk. Pass: once the header scrolls off, the pane's
+  first row is `▾ file  function  +3 -1` in the hunk's background, no `@@`,
+  and the row under it is the next row of the hunk.
+- `k` back up to the row just under the pin. Pass: the window comes one row
+  down, and the cursor is never hidden under the pin.
+- click the pin. Pass: the cursor is on the header, and `↵` folds it.
+- over a thread hung under the hunk the pin is still the hunk's; on the
+  thread under `h` there is none.
+- `[` takes the function row away and keeps `+3 -1` beside `↑10`; `]` keeps
+  the row.
+
+*2026-12-18*: pass.
+
+## 35. An exited pane scrolls back and copies
+
+Exit `claude` in a `T` pane, or run `seq 1 100; exit` in a `t` shell. Pass:
+
+- the screen stays as it was, with no `Pane is dead` line under it; the
+  footer says `exited with status 0 · q clears it`.
+- the wheel scrolls back through what it said, with `n rows back of m` in
+  the footer, and `⇧PgUp` too.
+- a drag selects as over a shell, and letting go copies it to the clipboard.
+- a typed letter does nothing but bring the view back to the end; `^]d` and
+  the rest go to the thread beside it as before; `q` ends it.
+- in a box shorter than the pane's 24 rows, a child that said one line and
+  exited shows the line on its first row, not blanks.
+
+*2026-12-18*: pass.

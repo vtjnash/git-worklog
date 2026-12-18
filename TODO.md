@@ -7,17 +7,6 @@ when its write-up goes to `cli/test/MANUAL.md` and the line here goes.
 
 ## Next quick issues
 
-- [ ] performance issue:
-
-* on local:jn/tsa-struct-sibling, rending diff takes hours, because the base repo was wrong, so the diff was gigantic. Is there something we should do to wrap eagerly but style only what is visible?
-
-    #12 julia_word_marks_0 () at /home/vtjnash/git-worklog/cli/src/browse/markdown.jl:159
-    #13 0x00007a826240ee5e in julia_hunk_words_0 () at /home/vtjnash/git-worklog/cli/src/browse/markdown.jl:250
-    #14 0x00007a82622d1edb in julia_nodelines_0 () at /home/vtjnash/git-worklog/cli/src/browse/markdown.jl:539
-    #15 0x00007a8262283fdd in julia_#rows#354_0 () at /home/vtjnash/git-worklog/cli/src/browse/markdown.jl:733
-    #16 0x00007a8262449318 in rows () at /home/vtjnash/git-worklog/cli/src/browse/markdown.jl:652
-    #17 julia_detail_pane_0 () at /home/vtjnash/git-worklog/cli/src/browse/frame.jl:47
-
 - [ ] **`p` on a stacked pull request whose base was rebased shows the
       base's old commit as `gone`.** julia#63576 (2026-11-09): the old side
       is `base_sha..done_head`, and the base pull request's commit as it
@@ -40,40 +29,7 @@ when its write-up goes to `cli/test/MANUAL.md` and the line here goes.
 
 ## Unverified
 
-- [ ] **A reattached VS Code terminal keeps the mouse.** In VS Code with wl
-  open, *Developer: Reload Window* (or let Remote-SSH reconnect). Back in
-  the terminal, without pressing anything, click a row in the list, at a
-  column past 77 as well: the cursor lands where clicked, no stray keys act,
-  the mouse stays on (no `mouse off` in the status line), and a drag
-  selects. Then the same in a `t` pane running `cat -A`: a drag is copy
-  mode, and nothing of `^[[M` is printed. Before, every click after a
-  reattach came as X10 - VS Code's restore replays `?1002h` and not
-  `?1006h` - until `m` was pressed twice (2026-11-07).
-
-- [ ] **A hunk says its function under the header, and stays named on the
-  top row.** Under `d`, each hunk's header `file  @@ 12,5 @@  +3 -1` has
-  the function git names over it on the row below, in the column the
-  hunk's lines are in, quiet. `j` into a hunk taller than the pane: once
-  the header scrolls off, the pane's first row is `▾ file  function  +3
-  -1` in the hunk's background, no `@@`, and the row under it is the next
-  row of the hunk. `k` back up to the row just under the pin brings the
-  window one row down, never a cursor hidden under it. A click on the pin
-  lands on the header (fold with `↵`). Over a thread hung under the hunk
-  the pin is still the hunk's; on the thread under `h` there is none. `[`
-  takes the function row away and keeps `+3 -1` beside `↑10`; `]` keeps it
-  (2026-10-15).
-
-- [ ] **An exited pane scrolls back and copies.** Exit `claude` in a `T`
-  pane, or run `seq 1 100; exit` in a `t` shell. The screen stays as it
-  was, with no `Pane is dead` line under it - the footer says `exited with
-  status 0 · q clears it`. The wheel scrolls back through what it said,
-  with `n rows back of m` in the footer, and `⇧PgUp` too; a drag selects as
-  over a shell and letting go copies it to the clipboard; a typed letter
-  does nothing but bring the view back to the end; `^]d` and the rest go
-  to the thread beside it as before; `q` ends it. In a box shorter than
-  the pane's 24 rows, a child that said one line and exited shows the line
-  on its first row, not blanks (2026-10-14; it was a frozen screenshot,
-  and the trim around tmux's line is gone with the line).
+Nothing at the moment.
 
 ## Bigger tasks
 
