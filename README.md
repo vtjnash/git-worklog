@@ -24,8 +24,8 @@ and no query expresses it.
 ```bash
 git clone --recurse-submodules https://github.com/vtjnash/git-worklog
 cd git-worklog
-juliaup add 1.14-nightly
-julia +1.14-nightly --project=cli/precompile -e 'using Pkg; Pkg.instantiate()'
+juliaup add 1.14
+julia +1.14 --project=cli/precompile -e 'using Pkg; Pkg.instantiate()'
 cli/bin/wl
 ```
 

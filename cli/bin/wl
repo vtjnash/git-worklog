@@ -16,15 +16,19 @@ here=$(dirname "$0")/..
 # but that is a per-machine setting with no per-launch switch, so the channel
 # it would pick is worked out here and passed as `+channel`, which is the one
 # thing juliaup takes over everything else: `X.Y.Z` is the channel `X.Y.Z`; a
-# prerelease `X.Y.Z-DEV` is `X.Y-nightly`, which tracks that branch and not
-# `nightly`, whose version moves. `JULIAUP_CHANNEL` set means the user already
-# chose, and a `+channel` would silently win over it.
+# development build `X.Y.Z-DEV` is `X.Y-nightly`, which tracks that branch and
+# not `nightly`, whose version moves; any other prerelease (`-alpha`, `-beta2`,
+# `-rc1`) is `X.Y`, which juliaup points at that branch's newest prerelease
+# until its release. `JULIAUP_CHANNEL` set means the user already chose, and a
+# `+channel` would silently win over it.
 julia=(julia)
 if [[ -z ${JULIAUP_CHANNEL+x} ]] && command -v juliaup >/dev/null; then
     version=$(sed -n 's/^julia_version = "\([^"]*\)"$/\1/p' "$here/precompile/Manifest.toml")
-    if [[ $version == *-* ]]; then
-        IFS=. read -r major minor _ <<<"$version"
+    IFS=. read -r major minor _ <<<"$version"
+    if [[ $version == *-DEV* ]]; then
         julia+=("+$major.$minor-nightly")
+    elif [[ $version == *-* ]]; then
+        julia+=("+$major.$minor")
     elif [[ -n $version ]]; then
         julia+=("+$version")
     fi
