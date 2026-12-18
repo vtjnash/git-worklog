@@ -207,6 +207,10 @@ function __init__()
     # you to export: TermIFrame's default name to be told, not its business
     # to guess.
     MUX_ENV[] = "WORKLOG_TMUX"
+    # A server of our own, `tmux -L wl`: an installed tmux before 3.6 and
+    # the bundled one hang up on each other, so neither is let near the
+    # other's (DESIGN.md, tmux).
+    MUX_SOCKET[] = "wl"
 end
 
 end # module Worklog

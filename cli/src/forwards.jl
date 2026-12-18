@@ -198,3 +198,62 @@ end
 """What a pane key says after what it said, when a forward has gone dead:
 appended to the status rather than replacing it, since the pane opened."""
 gone_suffix(gone) = join((string(" \u00b7 no live ", g) for g in gone))
+
+# And one for the login itself: the tmux `wl` runs, as a command of its own.
+
+"""Where [`tmux_script!`](@ref) writes: `data/bin/tmux`. A `Ref` for the suite."""
+const TMUX_SCRIPT = Ref("")
+tmux_script() = isempty(TMUX_SCRIPT[]) ? datapath(joinpath("bin", "tmux")) : TMUX_SCRIPT[]
+
+"""
+    tmux_script!() -> Bool
+
+Write `data/bin/tmux`, a script that runs the tmux this program runs - the
+bundled one, through its loader, or `WORKLOG_TMUX` - as a person would run
+`tmux`: without `-L wl`, so on `PATH` it is their tmux, and `tmux -L wl ls`
+lists ours. Written at every launch where it differs, since what it names moves
+with `tmux_jll` and with Julia: the library path is Julia's own `lib/julia` and
+the artifacts', which juliaup and `Pkg.gc` take away. A run that finds one of
+them gone says to launch `wl` again rather than fail in the loader.
+
+Not on `PATH`, since a `tmux` that is not the system's is the person's to put
+there; `data/bin` is ignored by a `.gitignore` of its own, being neither a
+record nor anything GitHub said. `TERMINFO_DIRS` is the system's where it is
+unset: the bundled ncurses looks only where it was built, and the system's list
+is what its own ncurses reads anyway, so a server this starts hands its panes
+nothing they would read differently. Answers whether it wrote.
+"""
+function tmux_script!()
+    c = TermIFrame.mux_cmd(; socket = false)
+    c === nothing && return false
+    q = TermIFrame.shq
+    need = String[]
+    for w in c.exec, p in split(w, ':')
+        isabspath(p) && !(p in need) && push!(need, p)
+    end
+    io = IOBuffer()
+    println(io, "#!/bin/sh")
+    println(io, "# Written by wl at each launch: the tmux it runs, as yours (see tmux_script!).")
+    println(io, "# On PATH it is your tmux; wl's own server is `tmux -L wl`.")
+    println(io, "for p in ", join(q.(need), ' '), "; do")
+    println(io, "    [ -e \"\$p\" ] || { echo \"tmux: \$p is gone; launch wl once to rewrite \$0\" >&2; exit 127; }")
+    println(io, "done")
+    println(io, ": \"\${TERMINFO_DIRS:=/etc/terminfo:/lib/terminfo:/usr/share/terminfo}\"")
+    println(io, "export TERMINFO_DIRS")
+    for (k, v) in sort!(collect(TermIFrame.tmux_only()))
+        println(io, "export ", k, "=", q(v))
+    end
+    println(io, "exec ", join(q.(c.exec), ' '), " \"\$@\"")
+    text = String(take!(io))
+    path = tmux_script()
+    isfile(path) && read(path, String) == text && return false
+    dir = dirname(path)
+    mkpath(dir)
+    ign = joinpath(dir, ".gitignore")
+    isfile(ign) || write(ign, "*\n")
+    tmp = path * ".tmp"
+    write(tmp, text)
+    chmod(tmp, 0o755)
+    Base.Filesystem.rename(tmp, path)
+    true
+end

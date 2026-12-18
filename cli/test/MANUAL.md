@@ -343,7 +343,7 @@ The suite drives both against the bundled tmux, with no terminal and no
 - `T`, let the agent stop, go back to the list: the row turns unread within
   about a second, with no `wl-` listing on a clock (the pipe's
   subscription). `e` clears it.
-- `tmux ls` shows `_wl-ctl-<pid>` while a session of ours is up; it goes
+- `tmux -L wl ls` shows `_wl-ctl-<pid>` while a session of ours is up; it goes
   when the last one is killed (`^]K`), when `wl` quits, and when `wl` is
   `kill -9`ed.
 - `^]q`, `^]K`, `^]a` and back, `^]r`, `^]]` into `cat -v`, `^]?`; `^]tab`

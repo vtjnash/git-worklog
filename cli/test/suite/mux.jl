@@ -329,3 +329,35 @@ end
         rm(W.errlog(); force = true)
     end
 end
+
+@testset "a server of our own, and the tmux that reaches it as a script" begin
+    # Every tmux this runs names `wl`'s server; an installed tmux before 3.6
+    # and the bundled one hang up on each other (DESIGN.md, tmux).
+    @test W.MUX_SOCKET[] == "wl"
+    if W.mux_bin() === nothing
+        @info "no tmux; skipping the tmux script"
+    else
+        @test TermIFrame.mux_cmd("ls").exec[end-2:end] == ["-L", "wl", "ls"]
+        mktempdir() do d
+            W.TMUX_SCRIPT[] = joinpath(d, "bin", "tmux")
+            try
+                @test W.tmux_script!() === true
+                @test W.tmux_script!() === false            # the same text again
+                @test read(joinpath(d, "bin", ".gitignore"), String) == "*\n"
+                s = read(W.TMUX_SCRIPT[], String)
+                # The person's tmux, not ours: no `-L`.
+                @test !occursin("'-L'", s)
+                # It runs, from an environment with none of Julia's in it.
+                out = read(setenv(`$(W.TMUX_SCRIPT[]) -V`, ["PATH" => "/usr/bin:/bin"]), String)
+                @test startswith(out, "tmux ")
+                # And something it names gone says so, rather than the loader.
+                write(W.TMUX_SCRIPT[], replace(s, "for p in " => "for p in '/nonexistent/lib' "))
+                p = run(pipeline(ignorestatus(`$(W.TMUX_SCRIPT[]) -V`); stderr = devnull))
+                @test p.exitcode == 127
+                @test W.tmux_script!() === true             # and the launch puts it back
+            finally
+                W.TMUX_SCRIPT[] = ""
+            end
+        end
+    end
+end

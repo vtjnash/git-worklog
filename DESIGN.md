@@ -1342,13 +1342,34 @@ wrong reaches the screen unless it is corrected before the parse
 ### tmux
 
 The binary is `tmux_jll`'s (3.7c), or whatever `WORKLOG_TMUX` names; `PATH`
-is deliberately not consulted. It buys nothing - sessions live in a server
-addressed by a socket, so any binary sees the same ones and the user's own
-`tmux ls` lists these - and it would cost knowing what we are talking to:
-`capture-pane -e` keeps OSC 8 from 3.4 and drops the url in 3.1c. What it
-cannot pin is the *server*: where one is already running on the socket, its
-version renders `capture-pane`, evaluates the formats and decides what every
-command does - Ubuntu's 3.4, started before `wl`, took `refresh-client -r` as
+is deliberately not consulted, since it would cost knowing what we are talking
+to: `capture-pane -e` keeps OSC 8 from 3.4 and drops the url in 3.1c.
+
+**The server is `wl`'s own, `tmux -L wl`** (`MUX_SOCKET`), not `default`.
+Sessions live in a server addressed by a socket, and any binary that can talk
+to it sees them - which is the catch: tmux 3.6 took OpenBSD's new imsg, and
+its header went from `type`, a 16-bit `len`, 16 bits of `flags`, `peerid`
+and `pid` to `type, len, peerid, pid`, 32 bits each, with `PROTOCOL_VERSION`
+left at 8. A 3.4 client passes its stdin with `IMSGF_HASFD` in `flags`; a
+3.7c server reads that as 64K more `len`, over `MAX_IMSGSIZE`, and hangs up -
+`server exited unexpectedly`, from every command, `tmux ls` and byobu
+included, once `wl` had started the server on `default` (2026-12-18). The
+other way, a 3.7c client's descriptors never reach a 3.4 server, which looks
+for one only under the flag (read in the source, not measured). On a socket of its own
+nothing installed ever starts or reaches `wl`'s server: Ubuntu's `tmux` and
+byobu keep `default`. Fixed, not named for a version: a server is where the
+sessions are, and one per build would leave every agent behind at each
+`tmux_jll` bump, where point releases talk to each other fine. What it costs
+is that a hand lists them with `tmux -L wl ls` - from a tmux of 3.6 or later,
+which `data/bin/tmux` is: the bundled one as a script, without `-L`, rewritten
+by a launch when the Julia or the artifacts it names move (`tmux_script!`),
+for a person to put on `PATH` or not - and that `wl` run in a pane of another server is outside its own, and attaches
+nested rather than switching (`mux_inside`; not something `wl` is run in).
+
+What the socket cannot pin is the server's *version*: one still running from
+an older `tmux_jll`, or another `WORKLOG_TMUX`, renders `capture-pane`,
+evaluates the formats and decides what every command does - Ubuntu's 3.4,
+started before `wl` when this was `default`, took `refresh-client -r` as
 nothing, and nvim in a pane heard black on a white terminal (2026-09-28). So
 the footer says when the server is the older (`muxnote`). `mux_cmd`, not a
 path: the bare path fails with `libutf8proc.so.3: cannot open shared object
@@ -1376,8 +1397,15 @@ Each of the following returns success and the wrong answer:
   asked; `mux_sync!` drains to a token nothing else could produce.
 - `%output` escapes only bytes below 0x20 and backslash, as octal; decode on
   bytes.
-- `attach` refuses to nest; `switch-client` is what works inside tmux.
-- `$TMUX` decides which server; inside byobu the sessions land on byobu's.
+- `attach` refuses to nest; `switch-client` is what works inside tmux. But
+  "nested" is the client's tty being a pane *of that server*: from a pane of
+  another server `attach` just works, and `switch-client` would find the
+  current client by that pane's `$TMUX_PANE` - an id of the other server's,
+  which on ours names some unrelated pane, and moves whoever is on it. So
+  `mux_attach` switches only when `$TMUX`'s socket is the session's server's
+  `#{socket_path}`.
+- `$TMUX` decides which server, unless `-L` or `-S` is given, which
+  `mux_cmd` always is.
 - `send-keys` writes into the pty as input, so tmux's own `mouse` setting has
   no bearing; ask `mouse_any_flag` and translate the coordinates.
 - `capture-pane` reads cells, so a sequence that paints none - OSC 52 - is
@@ -2209,7 +2237,8 @@ Each of the following returns success and the wrong answer:
   prefixes are two sets of sessions with their own behaviour. The pipe is
   still one per process, opened for one prefix; a pipe for each is for
   whenever a host has two. `MUX_PIPE` stays a global, and `MUX_ENV`, which
-  names the variable to export for another tmux binary. There is no
+  names the variable to export for another tmux binary, and `MUX_SOCKET`,
+  the server's name: one server per process, like one binary. There is no
   environment scrubbing: `SCRUB_PREFIXES` unset the `CLAUDE*` variables in
   every pane, for a problem that came from running the suite inside an
   agent, and the suite's harness is the place for that if it comes back.

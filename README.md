@@ -123,7 +123,9 @@ your notifications, every repository you poll - is dated the day it is first
 seen, and only what moves after that day is news; everything older is read
 by construction, and stays so. The shells and agents are tmux sessions on the
 item's worktree, and they outlive the browser: `^]q` leaves one running, and
-the next `t` or `T` on the item goes back in. Everything the program knows is
+the next `t` or `T` on the item goes back in. They are on a tmux server of
+their own, `tmux -L wl ls` from a tmux of 3.6 or later - `data/bin/tmux`
+is one - which your own `tmux` and byobu never share. Everything the program knows is
 plain text under `data/`, a git repository of its own: `local.toml` is your
 record, one block per item, and `fetched.json` is what GitHub said (see
 *Files*).
@@ -306,7 +308,7 @@ list, and `waiting on you` under `running` in the item pane.
   `z` rings it back.
 - While the browser is up, tmux tells it within a second through one
   control-mode client, parked on a session of its own, `_wl-ctl-<pid>`,
-  which `tmux ls` shows and `wl` does not list.
+  which `tmux -L wl ls` shows and `wl` does not list.
 
 **A session's title** is what the child set: `claude` names it after the
 conversation's topic, and a shell may set its own. It shows under the
@@ -453,6 +455,7 @@ manual for every key.
 | `data/fetched.json` | `wl refresh` | everything GitHub can answer again. Safe to delete; ~6MB; ignored |
 | `data/cache/`, `data/errors.log`, `data/refresh.log` | the browser, `wl prefetch` | ignored. Deleting `errors.log` dismisses the footer warning; `refresh.log` is the whole of what the last `u` said, and `wl log` prints it |
 | `data/view.toml` | the browser | where it was when it last closed - the filter, the item, which view of it - read back at the next launch, the item even when the filter hides it; `` ` `` is the way back to the firehose from there. Written whole on the way out; ignored. Delete it to open on the firehose |
+| `data/bin/tmux` | the browser | the tmux `wl` runs, as a script you can put on `PATH` (`data/bin`) to have it as yours: 3.7c, through its loader, on your usual server; `tmux -L wl` reaches `wl`'s. Rewritten at a launch when what it names has moved; ignored |
 | `data/notifications.token` | you | optional: a token that can read `/notifications`, for a machine whose own cannot |
 | `$XDG_RUNTIME_DIR/wl/` | the browser | links to the ssh agent, VS Code socket and `code` of the last login to launch it, which every pane is handed. Yours alone (`0700`, set at every launch); gone with the last login, like what they point at |
 
