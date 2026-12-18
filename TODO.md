@@ -7,18 +7,6 @@ when its write-up goes to `cli/test/MANUAL.md` and the line here goes.
 
 ## Next quick issues
 
-- [ ] **`p` on a stacked pull request whose base was rebased shows the
-      base's old commit as `gone`.** julia#63576 (2026-11-09): the old side
-      is `base_sha..done_head`, and the base pull request's commit as it
-      stood at the mark is not in today's base - it was rewritten - so it
-      counts as this pull request's. Recomputing the old side against the
-      new base should be about as accurate as recording the base's sha
-      beside `done_head` at `e`, and needs nothing stored: drop each old
-      commit whose patch is in the new base (`git rev-list --cherry-pick
-      --right-only base...old`, or `git cherry`), and measure the old side
-      from the last commit dropped. Doing that misses only a base commit
-      that was changed, not just moved, by its rebase.
-
 - [ ] **Closing a `t`/`T` session offers to give the copy back.** When `q`
       ends the session, offer to check out the base there, `origin/master`
       (`repo_default` through `base_name`, not `origin/HEAD`), which

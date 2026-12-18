@@ -1744,7 +1744,7 @@ function whole_node(repo, old, new, base, mv, txt)
     unpaired = any(l -> (m = match(RANGE_PAIR, l); m !== nothing && m[3] in ("<", ">")),
                    split(txt, '\n'))
     w = try
-        branch_whole(repo, old, new; base = base, moved = mv.moved)
+        branch_whole(repo, old, new; base = base, moved = mv.moved, stood = mv.stood)
     catch e
         return failednode("could not diff the whole branch", git_said(e))
     end
@@ -1870,7 +1870,12 @@ function pushed_nodes(it::Item; from::Union{Nothing,AbstractString} = nothing,
                               startswith(base, "refs/") ? string("`", base, "`") :
                               string("`", it.base, "` at `", first(base, 8), "`"),
                               ", so the base's own commits are the number above ",
-                              "rather than rows in the list.")), :md, false)
+                              "rather than rows in the list.",
+                              mv.landed == 0 ? "" :
+                              string(" The base was rewritten too, or took a commit from ",
+                                     "here: ", mv.landed, " of the old side's ",
+                                     mv.landed == 1 ? "is" : "are",
+                                     " in it as another commit now, and left out."))), :md, false)
     lead.meta["src"] = string(first(old, 8), " → ", first(new, 8))
     lead.meta["url"] = files_link(it)
     ns = kind === :diff ? hunk_nodes(txt, files_link(it); head = new) :

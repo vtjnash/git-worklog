@@ -336,6 +336,85 @@ end
     @test occursin("the change, amended", mv.text)
 end
 
+@testset "a rewritten base's old commits are not the pull request's, gone" begin
+    # julia#63576: the base is another pull request's branch, rebased along
+    # with this one, so its commit as it stood at the mark is in no base now.
+    root = mktempdir(); main = joinpath(root, "main"); mkpath(main)
+    g(a...) = W.git(main, a...)
+    sha(r) = String(strip(g("rev-parse", r)))
+    commit(f, txt, m) = (write(joinpath(main, f), txt); g("add", f);
+                         g("commit", "--quiet", "-m", m); sha("HEAD"))
+    g("init", "--quiet", "--initial-branch=master", ".")
+    g("config", "user.email", "me@example.com"); g("config", "user.name", "Me")
+    commit("a", "x\n", "root")
+    g("checkout", "--quiet", "-b", "stack")
+    commit("b", "one\n", "base one"); b2 = commit("c", "two\n", "base two")
+    g("checkout", "--quiet", "-b", "pr")
+    commit("p", "p\n", "this pr"); old = commit("q", "q\n", "this pr too")
+    g("checkout", "--quiet", "master"); commit("a", "x\ny\n", "master moves")
+    g("checkout", "--quiet", "stack"); g("rebase", "--quiet", "master")
+    g("checkout", "--quiet", "pr")
+    g("rebase", "--quiet", "--onto", "stack", b2)
+    new = commit("q", "Q\n", "fixup")
+    g("reset", "--quiet", "--soft", "HEAD~2"); g("commit", "--quiet", "-m", "this pr too")
+    new = sha("HEAD")
+
+    mv = W.branch_moved(main, old, new; base = "stack")
+    @test mv.kind === :range && mv.moved == 3
+    @test (mv.then, mv.now, mv.landed) == (2, 2, 2) && mv.stood == b2
+    @test !occursin("base one", mv.text) && !occursin("base two", mv.text)
+    @test occursin("this pr", mv.text)
+    # Nor is the base's old commit something the whole branch used to do.
+    whole = W.branch_whole(main, old, new; base = "stack", moved = mv.moved, stood = mv.stood)
+    @test occursin("    -+q", whole.text) && occursin("    ++Q", whole.text)
+    @test !occursin("one", whole.text) && !occursin("two", whole.text)
+
+    # Changed by the base's rebase as well as moved, as #63576's was: the
+    # patch is another, and the author, date and subject are what it keeps.
+    g("checkout", "--quiet", "-B", "stack3", "master")
+    g("cherry-pick", b2 * "~1"); write(joinpath(main, "b"), "ONE\n"); g("add", "b")
+    g("commit", "--quiet", "--amend", "--no-edit"); g("cherry-pick", b2)
+    g("checkout", "--quiet", "-b", "pr7"); g("cherry-pick", old * "~1", old)
+    mv = W.branch_moved(main, old, sha("HEAD"); base = "stack3")
+    @test (mv.then, mv.now, mv.landed, mv.stood) == (2, 2, 2, b2)
+    whole = W.branch_whole(main, old, sha("HEAD"); base = "stack3", moved = mv.moved, stood = mv.stood)
+    @test isempty(strip(whole.text))
+
+    # Written again, with another subject, it is missed and says gone; the one
+    # over it, only moved, does not. The whole has no one commit to stand on.
+    g("checkout", "--quiet", "-B", "stack2", "master")
+    commit("b", "ONE\n", "base one, again"); g("cherry-pick", b2)
+    g("checkout", "--quiet", "-b", "pr2")
+    g("cherry-pick", old * "~1", old)
+    mv = W.branch_moved(main, old, sha("HEAD"); base = "stack2")
+    @test (mv.then, mv.now, mv.landed, mv.stood) == (3, 2, 1, "")
+    @test occursin(" < -:  ------- base one", mv.text) && !occursin("base two", mv.text)
+
+    # This pull request's own second commit landed by itself, and the first
+    # was changed as it was rebased: the first still pairs.
+    g("checkout", "--quiet", "-B", "pr3", "stack~2")
+    o1 = commit("p", "1\n2\n3\n4\n5\n6\n", "mine"); o2 = commit("q", "q\n", "landed")
+    g("checkout", "--quiet", "-B", "trunk", "stack~2"); commit("a", "z\n", "other")
+    unlanded = sha("HEAD"); g("cherry-pick", o2)
+    g("checkout", "--quiet", "-b", "pr4")
+    n1 = commit("p", "1\n2\n3\n4\n5\n7\n", "mine")
+    mv = W.branch_moved(main, o2, n1; base = "trunk")
+    @test (mv.then, mv.now, mv.landed, mv.stood) == (1, 1, 1, "")
+    @test occursin(r" ! 1:  \S+ mine", mv.text) && !occursin("landed", mv.text)
+    # The base has it but the new head is not on that: taken off by a push.
+    g("checkout", "--quiet", "-B", "pr5", unlanded)
+    n2 = commit("p", "1\n2\n3\n4\n5\n7\n", "mine")
+    mv = W.branch_moved(main, o2, n2; base = "trunk")
+    @test mv.landed == 0 && occursin(" < -:  ------- landed", mv.text)
+    # Merged by rebase, the base has every patch, and the pairs stay pairs.
+    g("checkout", "--quiet", "-B", "pr6", "trunk~1"); g("cherry-pick", o1, o2)
+    n3 = sha("HEAD")
+    g("checkout", "--quiet", "-B", "trunk2", "trunk~1")
+    commit("a", "zz\n", "more"); g("cherry-pick", o1, o2)
+    mv = W.branch_moved(main, o2, n3; base = "trunk2")
+    @test (mv.then, mv.now, mv.landed) == (2, 2, 0) && count(" = ", mv.text) == 2
+end
+
 @testset "a squash is the whole branch then against now, and each gone commit is its own diff" begin
     # Commits paired one to one say nothing about a squash: the new commit
     # pairs with one of the old ones or with none, the rest are gone, and the

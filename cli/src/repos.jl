@@ -988,9 +988,11 @@ end
 """What happened to a branch between two of its heads, measured against the
 branch it is to be merged into.
 
-Answers `(kind, text, then, now, moved)`: `:diff` or `:range`, the text to draw,
-how many commits the pull request had at each end, and how far the base moved
-under it.
+Answers `(kind, text, then, now, moved, landed, stood)`: `:diff` or `:range`,
+the text to draw, how many commits the pull request had at each end, and how far
+the base moved under it; then how many old commits were left out as the base's
+own, and the commit the old side stood on when that is not its merge base, both
+from [`leave_landed`](@ref).
 
 Two commands, because a branch moves in two ways and they want different
 answers. When the old head is still in the new one's history and the base has
@@ -1041,11 +1043,12 @@ function branch_moved(path, old, new; base::AbstractString = "")
     if then_ > 0 && now_ > 0
         if moved == 0 && is_ancestor(path, old, new)
             return (kind = :diff, text = git(path, "diff", old, new),
-                    then = then_, now = now_, moved = 0)
+                    then = then_, now = now_, moved = 0, landed = 0, stood = "")
         end
-        return (kind = :range,
-                text = git(path, "range-diff", "--no-color", base, old, new),
-                then = then_, now = now_, moved = moved)
+        txt, landed, stood = leave_landed(path, git(path, "range-diff", "--no-color", base, old, new),
+                                          base, old, ob, nb)
+        return (kind = :range, text = txt, then = then_ - landed, now = now_,
+                moved = moved, landed = landed, stood = stood)
     end
     if isempty(merge_base(path, old, new))
         # Unrelated histories, or a merge base git will not name. Ranges cannot
@@ -1053,18 +1056,76 @@ function branch_moved(path, old, new; base::AbstractString = "")
         # `HEAD..old` - so this hands git the two heads and lets it answer.
         return (kind = :range,
                 text = git(path, "range-diff", "--no-color", string(old, "...", new)),
-                then = 0, now = 0, moved = 0)
+                then = 0, now = 0, moved = 0, landed = 0, stood = "")
     end
     # From the heads' own merge bases, all of them: `new..old` is the old
     # side of `old...new`, `old..new` the new.
     then_, now_ = commits_ahead(path, new, old), commits_ahead(path, old, new)
     if then_ == 0 || now_ == 0
         return (kind = :diff, text = git(path, "diff", old, new),
-                then = then_, now = now_, moved = 0)
+                then = then_, now = now_, moved = 0, landed = 0, stood = "")
     end
     (kind = :range,
      text = git(path, "range-diff", "--no-color", string(old, "...", new)),
-     then = then_, now = now_, moved = 0)
+     then = then_, now = now_, moved = 0, landed = 0, stood = "")
+end
+
+"""A range-diff's text without the gone commits that the base has: `(text,
+landed, stood)`, how many were left out and what the old side then stands on.
+
+A stacked pull request's base is another branch, and a rebase rewrites it. The
+commit of it that the old head stood on is then in no base there is now, so
+`base..old` has it and it read as a commit the pull request had and lost
+(julia#63576, 2026-11-09). What it became is in the base under another sha, and
+two things find it there with nothing stored at the mark. Its patch, by `git
+cherry`, when the commit was only moved. And its author, author date and
+subject, which a rebase and an amend both keep, when it was changed as well:
+#63576's base had gained a hunk, so the patch alone missed the one pull request
+this was written for. The subject is in it because the date is not enough: one
+commit split in several leaves them all with one, 54 times in 2000 of julia's.
+A commit squashed into another, or given a new subject and a new patch, is
+missed, and still says gone.
+
+Only a commit nothing paired with. A commit the base has can be the pull
+request's own - merged by rebase, or landed from another one - and where the
+new head still has it, the pair is what there is to say. And only against `nb`,
+the commit of the base that the new head stands on: what the base gained
+since was not taken from under this branch, and dropping it was a push.
+
+`stood` is for `branch_whole`, whose old side is one diff from one commit and
+cannot leave a row out. It is the last commit left out, when those are all there
+is between the base and it, and `""` - the merge base `ob`, as ever - when
+something of the pull request's own is under it.
+"""
+function leave_landed(path, txt::AbstractString, base, old, ob, nb)
+    gone = String[]
+    for l in split(txt, '\n')
+        m = match(RANGE_PAIR, l)
+        m !== nothing && m[3] == "<" && push!(gone, String(something(m[2])))
+    end
+    (isempty(gone) || ob == nb) && return (String(txt), 0, "")
+    # `- <sha>` is one whose patch `nb` has.
+    moved = Set(String(l[3:end]) for l in split(git(path, "cherry", nb, old), '\n')
+                if startswith(l, "- "))
+    stamps = Set(String.(split(git(path, "log", "--no-merges", "--format=%ae %at %s",
+                                   string(old, "..", nb)), '\n'; keepempty = false)))
+    # Oldest first, and in full where the range-diff's shas are cut short.
+    landed = String[]
+    for l in split(git(path, "log", "--no-merges", "--topo-order", "--reverse",
+                       "--format=%H %ae %at %s", string(base, "..", old)), '\n'; keepempty = false)
+        sha, stamp = String.(split(l, ' '; limit = 2))
+        any(g -> startswith(sha, g), gone) && (sha in moved || stamp in stamps) &&
+            push!(landed, sha)
+    end
+    isempty(landed) && return (String(txt), 0, "")
+    # A gone commit is its header and nothing under it, so its row is all of it.
+    kept = filter(split(txt, '\n')) do l
+        m = match(RANGE_PAIR, l)
+        m === nothing || m[3] != "<" || !any(s -> startswith(s, something(m[2])), landed)
+    end
+    top = last(landed)
+    whole = commits_ahead(path, base, top) == length(landed) && is_ancestor(path, ob, top)
+    (String(join(kept, '\n')), length(landed), whole ? top : "")
 end
 
 """The whole of a branch at two heads, one against the other, for when pairing
@@ -1086,12 +1147,17 @@ directory of its own that git reads the checkout's objects through, and thrown
 away with it - nothing is written to the checkout. A pairing cost of a
 thousand percent makes the two pair however little of them is alike, which is
 the case this is for.
+
+`stood` is what the old side is squashed onto instead of its merge base, when
+the base was rewritten and had commits of its own there (`leave_landed`).
 """
-function branch_whole(path, old, new; base::AbstractString = "", moved::Integer = 0)
+function branch_whole(path, old, new; base::AbstractString = "", moved::Integer = 0,
+                      stood::AbstractString = "")
     old, new = string(old), string(new)
     indent(t) = join((string("    ", l) for l in split(rstrip(t, '\n'), '\n')), '\n')
     ob = isempty(base) || moved == 0 ? "" : merge_base(path, base, old)
     nb = isempty(ob) ? "" : merge_base(path, base, new)
+    isempty(nb) || isempty(stood) || (ob = String(stood))
     isempty(nb) && return (kind = :diff, text = indent(git(path, "diff", "-M", "--no-color", old, new)))
     objs = strip(git(path, "rev-parse", "--path-format=absolute", "--git-path", "objects"))
     mktempdir() do tmp
