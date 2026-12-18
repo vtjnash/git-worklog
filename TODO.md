@@ -100,18 +100,6 @@ under *Upstream* here.
       else here makes a trimmed `wl` run until this does. Check the nightly
       first; report it if it is still so.
 
-- [ ] **File: `--trim` neither verifies nor compiles `Core._task`'s body.**
-      Julia 1.14.0-DEV.3217 has `PartialTask`, and inlining attaches the
-      body as `Core._task(f, size, ci)`, but `may_dispatch` (`verifytrim.jl`)
-      does not list `Core._task`, so it passes unexamined, and
-      `collectinvokes!` never queues the `ci`: `--trim=safe` verifies clean
-      and the task dies at start, `MethodError(f=<closure>, args=())`. On
-      1.13 only a concretely typed `:new` of the closure gets it compiled.
-      Six lines reproduce it: `Task(() -> println(...))`, `schedule`,
-      `wait`. Nothing under `test/trim/` starts a task. Drafts, the MWEs
-      and the builds are in `.worktrees/h1trim/` (`julia-issue.md`,
-      `http-issue.md`).
-
 - [ ] **Drop `parse_gfm` once Julia aligns a plain column left.**
       JuliaLang/julia#63365 (open, RFC) makes `default_align` `:l`. When it
       is in the nightly this runs on, delete `gfm_table`, `GFM_FLAVOR` and
