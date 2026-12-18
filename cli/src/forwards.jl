@@ -161,7 +161,8 @@ it in front: the shell tmux runs the command through is whichever the server
 was started with, and `\$PATH` reads differently in `fish` than in `sh`. So a
 pane's `PATH` is the login's that opened it - which was already true of every
 variable on the `update-environment` list, and is fresher than the server's -
-and `code` is found before any of it.
+and `code` is found before any of it, and `tmux` ([`tmux_script!`](@ref)),
+which puts the directory there wherever there is a tmux to run.
 """
 function forwards!()
     env = Pair{String,String}[]
@@ -188,6 +189,16 @@ function forwards!()
         push!(env, f.var => (f.var == "PATH" ?
               string(dirname(link), ":", get(ENV, "PATH", "")) : link))
     end
+    # And the tmux a pane must reach its own server with, beside `code` -
+    # which puts the directory in front of `PATH` even where there is none.
+    tmux = try
+        tmux_script!(dir)
+    catch e
+        logerror!(e, catch_backtrace(), "forwards tmux")
+        false
+    end
+    tmux && !any(p -> p.first == "PATH", env) &&
+        push!(env, "PATH" => string(joinpath(dir, "bin"), ":", get(ENV, "PATH", "")))
     # Every tmux this runs is handed them, and so a server it starts holds
     # them as the environment of every pane, whoever asks for it: the links
     # outlast this process, where the values under them may not.
@@ -199,33 +210,34 @@ end
 appended to the status rather than replacing it, since the pane opened."""
 gone_suffix(gone) = join((string(" \u00b7 no live ", g) for g in gone))
 
-# And one for the login itself: the tmux `wl` runs, as a command of its own.
-
-"""Where [`tmux_script!`](@ref) writes: `data/bin/tmux`. A `Ref` for the suite."""
-const TMUX_SCRIPT = Ref("")
-tmux_script() = isempty(TMUX_SCRIPT[]) ? datapath(joinpath("bin", "tmux")) : TMUX_SCRIPT[]
-
 """
-    tmux_script!() -> Bool
+    tmux_script!(dir) -> Bool
 
-Write `data/bin/tmux`, a script that runs the tmux this program runs - the
-bundled one, through its loader, or `WORKLOG_TMUX` - as a person would run
-`tmux`: without `-L wl`, so on `PATH` it is their tmux, and `tmux -L wl ls`
-lists ours. Written at every launch where it differs, since what it names moves
-with `tmux_jll` and with Julia: the library path is Julia's own `lib/julia` and
+Write `bin/tmux` under `dir`, the link directory: a script that runs the tmux
+this program runs - the bundled one, through its loader, or `WORKLOG_TMUX` -
+as a person would run `tmux`, without `-L wl`. Answers whether there is one.
+
+Beside `code`, so it is first on every pane's `PATH` ([`forwards!`](@ref)):
+inside a pane `\$TMUX` names `wl`'s server, which an installed tmux before 3.6
+cannot talk to (DESIGN.md, tmux), and a `tmux` typed there must be this one.
+A login may put the directory on its own `PATH` too, and have it as its tmux,
+byobu's included; `tmux -L wl ls` then lists ours. It is gone with the last
+login, like the links, and the next launch writes it again.
+
+Written on every call where it differs, since what it names moves with
+`tmux_jll` and with Julia: the library path is Julia's own `lib/julia` and
 the artifacts', which juliaup and `Pkg.gc` take away. A run that finds one of
 them gone says to launch `wl` again rather than fail in the loader.
-
-Not on `PATH`, since a `tmux` that is not the system's is the person's to put
-there; `data/bin` is ignored by a `.gitignore` of its own, being neither a
-record nor anything GitHub said. `TERMINFO_DIRS` is the system's where it is
-unset: the bundled ncurses looks only where it was built, and the system's list
-is what its own ncurses reads anyway, so a server this starts hands its panes
-nothing they would read differently. Answers whether it wrote.
+`TERMINFO_DIRS` is the system's where it is unset: the bundled ncurses looks
+only where it was built, and the system's list is what its own ncurses reads
+anyway, so a server this starts hands its panes nothing they would read
+differently. Where there is no tmux to run it is taken away, so that nothing on
+a pane's `PATH` names a binary that is not there.
 """
-function tmux_script!()
+function tmux_script!(dir::AbstractString)
+    path = joinpath(dir, "bin", "tmux")
     c = TermIFrame.mux_cmd(; socket = false)
-    c === nothing && return false
+    c === nothing && (rm(path; force = true); return false)
     q = TermIFrame.shq
     need = String[]
     for w in c.exec, p in split(w, ':')
@@ -245,13 +257,9 @@ function tmux_script!()
     end
     println(io, "exec ", join(q.(c.exec), ' '), " \"\$@\"")
     text = String(take!(io))
-    path = tmux_script()
-    isfile(path) && read(path, String) == text && return false
-    dir = dirname(path)
-    mkpath(dir)
-    ign = joinpath(dir, ".gitignore")
-    isfile(ign) || write(ign, "*\n")
-    tmp = path * ".tmp"
+    isfile(path) && read(path, String) == text && return true
+    private_dir(dirname(path))
+    tmp = string(path, ".", getpid())
     write(tmp, text)
     chmod(tmp, 0o755)
     Base.Filesystem.rename(tmp, path)

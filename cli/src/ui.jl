@@ -855,11 +855,6 @@ function ui(args = String[], at::DateTime = utcnow())
     catch e
         logerror!(e, catch_backtrace(), "forwards")
     end
-    try
-        tmux_script!()
-    catch e
-        logerror!(e, catch_backtrace(), "tmux script")
-    end
     cfg = config()
     cc = jdict(cfg, :cache)
     # `detail_ttl_minutes` is the older name for the same number, from when it

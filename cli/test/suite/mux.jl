@@ -251,7 +251,10 @@ end
         @test filemode(run) & 0o777 == 0o700
         # Nothing was ever forwarded for VS Code or `code`, so neither is
         # handed over: a pane on a machine without them keeps what it has.
-        @test !any(p -> p.first in ("VSCODE_IPC_HOOK_CLI", "PATH"), fw.env)
+        # `PATH` is, for the tmux beside where `code` would be, wherever
+        # there is one.
+        @test !any(p -> p.first == "VSCODE_IPC_HOOK_CLI", fw.env)
+        @test any(p -> p.first == "PATH", fw.env) == (W.mux_bin() !== nothing)
 
         # Another login's, also live: preferred over a link that still works,
         # since the login that just ran `wl` is the one that will outlast it.
@@ -339,24 +342,26 @@ end
     else
         @test TermIFrame.mux_cmd("ls").exec[end-2:end] == ["-L", "wl", "ls"]
         mktempdir() do d
-            W.TMUX_SCRIPT[] = joinpath(d, "bin", "tmux")
-            try
-                @test W.tmux_script!() === true
-                @test W.tmux_script!() === false            # the same text again
-                @test read(joinpath(d, "bin", ".gitignore"), String) == "*\n"
-                s = read(W.TMUX_SCRIPT[], String)
-                # The person's tmux, not ours: no `-L`.
-                @test !occursin("'-L'", s)
-                # It runs, from an environment with none of Julia's in it.
-                out = read(setenv(`$(W.TMUX_SCRIPT[]) -V`, ["PATH" => "/usr/bin:/bin"]), String)
-                @test startswith(out, "tmux ")
-                # And something it names gone says so, rather than the loader.
-                write(W.TMUX_SCRIPT[], replace(s, "for p in " => "for p in '/nonexistent/lib' "))
-                p = run(pipeline(ignorestatus(`$(W.TMUX_SCRIPT[]) -V`); stderr = devnull))
-                @test p.exitcode == 127
-                @test W.tmux_script!() === true             # and the launch puts it back
-            finally
-                W.TMUX_SCRIPT[] = ""
+            path = joinpath(d, "bin", "tmux")
+            @test W.tmux_script!(d) === true
+            mtime_ = mtime(path)
+            sleep(0.01)
+            @test W.tmux_script!(d) === true && mtime(path) == mtime_   # not rewritten
+            @test filemode(joinpath(d, "bin")) & 0o777 == 0o700
+            s = read(path, String)
+            # The person's tmux, not ours: no `-L`.
+            @test !occursin("'-L'", s)
+            # It runs, from an environment with none of Julia's in it.
+            out = read(setenv(`$path -V`, ["PATH" => "/usr/bin:/bin"]), String)
+            @test startswith(out, "tmux ")
+            # And something it names gone says so, rather than the loader.
+            write(path, replace(s, "for p in " => "for p in '/nonexistent/lib' "))
+            p = run(pipeline(ignorestatus(`$path -V`); stderr = devnull))
+            @test p.exitcode == 127
+            @test W.tmux_script!(d) && read(path, String) == s   # the next call puts it back
+            # And with no tmux to run, none is left on a pane's `PATH`.
+            withenv("WORKLOG_TMUX" => joinpath(d, "no-tmux-here")) do
+                @test W.tmux_script!(d) === false && !ispath(path)
             end
         end
     end

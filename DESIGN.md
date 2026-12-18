@@ -1361,9 +1361,11 @@ byobu keep `default`. Fixed, not named for a version: a server is where the
 sessions are, and one per build would leave every agent behind at each
 `tmux_jll` bump, where point releases talk to each other fine. What it costs
 is that a hand lists them with `tmux -L wl ls` - from a tmux of 3.6 or later,
-which `data/bin/tmux` is: the bundled one as a script, without `-L`, rewritten
-by a launch when the Julia or the artifacts it names move (`tmux_script!`),
-for a person to put on `PATH` or not - and that `wl` run in a pane of another server is outside its own, and attaches
+which `$XDG_RUNTIME_DIR/wl/bin/tmux` is: the bundled one as a script, without
+`-L`, beside `code` and so first on every pane's `PATH` - inside a pane
+`$TMUX` names `wl`'s server, and Ubuntu's `tmux` typed there fails the same
+way - and on a login's if it is put there; rewritten when the Julia or the
+artifacts it names move (`tmux_script!`) - and that `wl` run in a pane of another server is outside its own, and attaches
 nested rather than switching (`mux_inside`; not something `wl` is run in).
 
 What the socket cannot pin is the server's *version*: one still running from
