@@ -84,14 +84,17 @@ under *Upstream* here.
 
 ## Upstream
 
-- [ ] **File: `@nospecialize` on an argument with a default does nothing.**
-      `f(a, @nospecialize(b) = nothing) = b` gives both of `f`'s methods a
-      `nospecialize` mask of `0` - on 1.12.6, 1.13.0 and the 1.14 nightly -
-      where `h(@nospecialize(a), @nospecialize(b) = nothing)` gets `1` on
-      both: the argument with the default is dropped, silently. The form in
-      the body, `@nospecialize b`, does mark it. Check for an existing issue
-      first; then `thread_facts!` and `carry_mention!` (`refresh.jl`) can go
-      back to one method each.
+- [ ] **One method each again, once `@nospecialize` on an argument with a
+      default works.** `f(a, @nospecialize(b) = nothing) = b` gives both of
+      `f`'s methods a `nospecialize` mask of `0`, 1.12.6 to the 1.15 nightly
+      (2026-12-18); the form in the body, `@nospecialize b`, does mark it.
+      Reported in a comment on JuliaLang/julia#65054 (2026-11-19), which
+      does the same for the `called` bits: mlechu says its mechanism would
+      do for this too, perhaps in JuliaLowering alone. It has no issue of its
+      own; #49512 collects others like it. When it is fixed in
+      the nightly this runs on, `thread_facts!` and `carry_mention!`
+      (`refresh.jl`) go back to one method each, and DESIGN's bullet under
+      "Julia, read by `--trim`" goes.
 
 - [ ] **Running a subprocess does not trim.** `read(`echo hi`, String)`
       alone is 30 errors on 1.13 and 44 on 1.14, all in `process.jl`
