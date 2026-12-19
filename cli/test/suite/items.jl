@@ -767,13 +767,103 @@ end
         b = (org = "o", pipeline = "p", build = "7")
         jobs = [W.BkJob("tests", "failed", 1, "a"), W.BkJob("docs", "passed", 0, "b"),
                 W.BkJob("deploy", "canceled", nothing, "c")]
+        push!(jobs, W.BkJob("maybe", "finished", 1, "e", "Allow Fail", true))
         W.cache_put("bkjobs:o/p/7",
-                    [(name = j.name, state = j.state, exit = j.exit, id = j.id) for j in jobs])
+                    [(name = j.name, state = j.state, exit = j.exit, id = j.id,
+                      group = j.group, soft = j.soft) for j in jobs])
         @test W.bk_jobs(b) == jobs
-        @test W.bk_failed(W.bk_jobs(b)) == jobs[1:1]
+        @test W.bk_failed(W.bk_jobs(b)) == jobs[[1, 4]]
         W.cache_put("bkjobs:o/p/7", [(name = "old", state = "running", exit = "", id = "d")])
         @test W.bk_jobs(b) == [W.BkJob("old", "running", nothing, "d")]
         @test isempty(W.bk_failed(W.bk_jobs(b)))
+    finally
+        W.CACHE_DIR[] = keepdir
+    end
+end
+
+@testset "the checks are sorted by verdict, and each is said once" begin
+    chk(name, state; url = "", group = "", event = "") =
+        (name = name, state = state, url = url, group = group, event = event)
+    build = "https://buildkite.com/o/p/builds/7"
+    gha(wf, name, state; event = "pull_request", url = "") =
+        chk(name, state; group = wf, event = event, url = url)
+    heads(ns) = [string("  "^n.depth, unstyled(n.header)) for n in ns]
+
+    # The build's own status goes where a part of it says the same, and stays
+    # where it is the only one saying it.
+    whole(s) = chk("buildkite/p", s; url = build)
+    part(n, s) = chk(n, s; url = string(build, "#", n))
+    names(cs) = [x.name for x in W.distinct_checks(W.CheckContext[cs...])]
+    @test names([whole("FAILURE"), part("Test", "FAILURE"), part("Build", "SUCCESS")]) ==
+          ["Test", "Build"]
+    @test names([whole("PENDING"), part("Launch", "SUCCESS")]) == ["buildkite/p", "Launch"]
+    @test names([whole("FAILURE"), chk("other", "FAILURE")]) == ["buildkite/p", "other"]
+    # A workflow run twice is one check where the runs agree, the last of them;
+    # both where they do not, or where they ran for different events.
+    @test [x.url for x in W.distinct_checks(W.CheckContext[
+              gha("Labels", "check", "SUCCESS"; url = "1"),
+              gha("Labels", "check", "SUCCESS"; url = "2"),
+              gha("Labels", "check", "FAILURE"; url = "3"),
+              gha("Labels", "check", "SUCCESS"; event = "push", url = "4")])] == ["2", "3", "4"]
+
+    keepdir = W.CACHE_DIR[]
+    W.CACHE_DIR[] = joinpath(mktempdir(), "cache")
+    try
+        pr = W.Item(url = "https://github.com/o/r/pull/9", ref = "r#9", repo = "o/r",
+                    number = 9, title = "t", is_pr = true)
+        show_(cs, jobs = []) = begin
+            W.cache_put("bkjobs:o/p/7", jobs)
+            W.cache_put(W.checks_key("o/r", 9), (state = "FAILURE", contexts = cs))
+            W.check_nodes(pr)
+        end
+        job(name, exit, group; soft = false) =
+            (name = name, state = "finished", exit = exit, id = "j-" * name, group = group,
+             soft = soft)
+        cs = [gha("CI", "win", "SUCCESS"), part("Build", "SUCCESS"), whole("FAILURE"),
+              gha("CI", "mac", "IN_PROGRESS"), part("Test", "FAILURE"),
+              gha("CI", "bsd", "TIMED_OUT"), gha("CI", "old", "SKIPPED"),
+              gha("CI", "win", "SUCCESS"; event = "push")]
+        ns = show_(cs, [job("linux", 1, "Test"), job("fine", 0, "Test"),
+                        job("arm", 1, "Allow Fail"; soft = true)])
+        # Each job under its own group, not the build's first; a group with no
+        # status of its own has a row, dim, since its failure does not count.
+        @test heads(ns) == [
+            "✗ 2 failing",
+            "  ✗ CI / bsd  timed out",
+            "  ✗ p / Test",
+            "    failed    linux  (exit 1)",
+            "… 1 pending",
+            "  … CI / mac  in progress",
+            "✓ 3 passed",
+            "  ✓ CI / win  (pull_request)",
+            "  ✓ CI / win  (push)",
+            "  ✓ p / Build",
+            "· 2 skipped, soft failed",
+            "  · CI / old  skipped",
+            "  · p / Allow Fail  soft failed",
+            "    soft fail arm  (exit 1)"]
+        # What broke is open down to the job, and what passed is its count.
+        seen = unique([r.node for r in W.rows(ns, 80)])
+        @test 4 in seen && 7 in seen && !(8 in seen)
+        j = ns[4]
+        @test j.meta["job"] == "j-linux" && j.meta["url"] == build * "#j-linux" &&
+              W.bk_key(j.meta["bk"]) == "o/p/7"
+        # The metadata's tally counts the same list, in the same order.
+        st = mkstate()
+        st.metakey = pr.url; st.meta = W.Events.item_meta()
+        st.checks = W.check_contexts("o/r", 9)
+        ls = unstyled.(W.meta_lines(st, pr, 60))
+        @test strip(ls[findfirst(==("checks"), ls) + 1]) == "✗ 2  … 1  ✓ 3  · 1"
+        # A build with no status per group: its own row has the jobs.
+        ns = show_([whole("FAILURE")], [job("linux", 1, "Test")])
+        @test heads(ns) == ["✗ 1 failing", "  ✗ buildkite/p", "    failed    linux  (exit 1)"]
+        # Nothing but passes is what there is to read, so it is open.
+        ns = show_([gha("CI", "win", "SUCCESS")])
+        @test heads(ns) == ["✓ 1 passed", "  ✓ CI / win"] && ns[1].open
+        # An entry from before the workflow was asked for still reads.
+        ns = show_([(name = "win", state = "SUCCESS", url = "")])
+        @test heads(ns) == ["✓ 1 passed", "  ✓ win"]
+        @test heads(show_([])) == ["no checks reported"]
     finally
         W.CACHE_DIR[] = keepdir
     end

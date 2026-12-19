@@ -499,15 +499,11 @@ function meta_lines(st::BState, it::Union{Nothing,Item}, w::Int,
             push!(out, "  " * (isempty(it.ci) ? row(wait_ ? "loading…" : "—") :
                                faced(lowercase(it.ci), ci_color(it.ci))))
         else
-            tally = Dict{String,Int}()
-            for x in c.contexts
-                k = uppercase(x.state)
-                tally[k] = get(tally, k, 0) + 1
-            end
-            parts = Styled[faced(string(get(Dict("SUCCESS" => "✓", "FAILURE" => "✗",
-                                   "ERROR" => "✗", "PENDING" => "…"), k, "·"), " ", n),
-                                 ci_color(k))
-                           for (k, n) in sort(collect(tally); by = first)]
+            # The checks pane's own list, counted by its own sections, and in
+            # its order: failing, pending, passed, the rest.
+            vs = Symbol[ci_verdict(x.state) for x in distinct_checks(c.contexts)]
+            parts = Styled[faced(string(ci_mark(v), " ", count(==(v), vs)), verdict_color(v))
+                           for v in VERDICTS if v in vs]
             push!(out, "  " * (isempty(parts) ? faced("none", THEME.dim) : join(parts, "  ")))
         end
         push!(out, row(""))

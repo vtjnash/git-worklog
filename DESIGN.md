@@ -1980,6 +1980,16 @@ Each of the following returns success and the wrong answer:
 - Job discovery must use `/data/jobs`; the per-build JSON returns an empty
   jobs array to an anonymous caller. Logs are HTML: drop `<time>` before
   stripping tags, decode numeric entities too.
+- **A build says one failure twice**: a status for the build and one for each
+  group of steps. The build's own is left out where a group says the same
+  (`distinct_checks`) and kept where none does. A group's status points at one
+  job in it, `#<job id>`, and the build's at none, which is how they are told
+  apart. A group allowed to fail posts no status, so its failed jobs get a row
+  made from `/data/jobs`, and the tally, which has only the statuses, does not
+  count it.
+- A GitHub Actions workflow has no status of its own to repeat, but one run per
+  event (`Labels`, on each label) is a check per run. Agreeing runs are one
+  row; disagreeing ones are two, because the rollup is red for either.
 
 ### Julia, read by `--trim`
 
