@@ -404,6 +404,29 @@ end
     @test isempty(W.Events.activity_of(issue, "https://github.com/JuliaLang/julia/issues/63263")[3])
 end
 
+@testset "a resolved conversation says so, and stays open" begin
+    d = W.JSON.parse("""{"resource":{"reviewThreads":{"nodes":[
+        {"isResolved":true,"comments":{"nodes":[{"databaseId":7},{"databaseId":8}]}},
+        {"isResolved":false,"comments":{"nodes":[{"databaseId":9}]}}]}}}""")
+    @test W.Events.resolved_ids(d) == [7, 8]
+    @test isempty(W.Events.resolved_ids(W.JSON.parse("""{"resource":null}""")))   # an issue too
+    rc(id) = Dict{String,Any}("id" => id, "user" => Dict{String,Any}("login" => "ann"),
+                              "created_at" => "2026-09-01T10:00:00Z", "body" => "why not a tuple",
+                              "path" => "src/a.jl", "line" => 3)
+    cs = W.Events.mark_resolved!([rc(8), rc(9)], [7, 8])
+    # As the pane reads it: out of the thread's cache entry.
+    u = "https://github.com/o/r/pull/77"
+    W.cache_put("thread:" * u, (body = Dict{String,Any}(), comments = cs))
+    it = W.Item(url = u, ref = "r#77", repo = "o/r", number = 77, title = "t", state = "OPEN")
+    ns = [n for n in W.comment_nodes(it, W.utcnow()) if haskey(n.meta, "comment_id")]
+    @test length(ns) == 2 && all(n -> n.open, ns)
+    @test startswith(unstyled(ns[1].header), "[resolved] ann  2026-09-01")
+    @test startswith(unstyled(ns[1].meta["byline"]), "[resolved] ann  2026-09-01")
+    @test startswith(ns[1].meta["src"], "[resolved] ann")
+    @test startswith(unstyled(ns[2].header), "ann  2026-09-01")
+    @test !occursin("resolved", unstyled(ns[2].meta["byline"]))
+end
+
 @testset "consecutive pushes are one entry" begin
     p(at) = (kind = :push, at = at,
              c = Dict{String,Any}("oid" => "x", "at" => at, "headline" => "h", "by" => "a"))

@@ -742,8 +742,10 @@ Three things answer it, all read off the mark `e` leaves:
   closed, merged, reopened, draft, ready - drawn among the comments in
   order, a run of commits nobody spoke between folded into one `↑ pushed N
   commits`, a close that names what closed it (`by julia#63266`). One
-  GraphQL request - `commits(last: 30)` and `timelineItems` - beside the
-  REST reads, in the thread's own cache entry.
+  GraphQL request - `commits(last: 30)`, `timelineItems`, and which review
+  threads are resolved - beside the REST reads, in the thread's own cache
+  entry. A resolved thread's comments say `[resolved]` and stay open here,
+  where the diff folds them: this list is the order things were said in.
 - **`p` diffs `done_head` against the head now.** Only added to (old head
   still in history, base unmoved): plain `git diff`. Otherwise `git
   range-diff`, **measured from the base branch on each side** - `old...new`

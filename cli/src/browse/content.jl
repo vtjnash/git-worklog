@@ -582,6 +582,10 @@ and a commit comment under its notice: who and when with a peek on the
 header, the body under it, folded blocks and all (`body_nodes`), and the
 line it was left on where it was left on one.
 
+A comment in a resolved thread says `[resolved]` before the name, on the
+header open or closed, and is not folded for it: the list is what was said in
+order, and the mark is which of it no longer waits for an answer.
+
 `url` is where the comment is when it carries no `html_url` of its own.
 `reply` says `c` may answer it in its thread: only a review comment has one,
 so an issue comment leaves it off and `c` there writes a new comment, and a
@@ -604,14 +608,16 @@ function push_comment!(ns::Vector{Node}, c, at::AbstractString, url::AbstractStr
     lead = isempty(strip(made[1].raw)) && length(made) > 1 ?
            String(made[2].header) : made[1].raw
     peek = strip(first(replace(lead, r"\s+" => " "), 58))
-    made[1].header = who * "  " * when * loc * "   " * peek
+    res = jbool(c, :resolved, false)
+    mark = res ? faced("[resolved]", THEME.dim) * " " : row("")
+    made[1].header = mark * who * "  " * when * loc * "   " * peek
     # The header's peek is cut mid-word; copy the byline instead, since the
     # body itself is on the rows underneath it. `byline` is the same thing
     # for the screen rather than for the clipboard, so it keeps the colour
     # on the location - it is what the header reads as once the node is open
     # and the peek would be repeating the row below it.
-    made[1].meta["src"] = string(who, "  ", when, String(loc))
-    made[1].meta["byline"] = who * "  " * when * loc
+    made[1].meta["src"] = string(res ? "[resolved] " : "", who, "  ", when, String(loc))
+    made[1].meta["byline"] = mark * who * "  " * when * loc
     # The time itself, for `rows` to say how long ago that was against
     # the frame's clock; the header carries only the date.
     made[1].meta["at"] = String(at)

@@ -1566,6 +1566,11 @@ a second cadence from a second cache is how it came to be read as two. Callers
 that only want the conversation destructure the first two and are none the
 wiser. `lines` is how big the whole change is, [`activity`](@ref)'s third.
 
+A review comment in a thread somebody has resolved carries `resolved`, put on
+it here from the GraphQL half, REST having no trace of it. Only a review
+comment: an issue comment's id is from another sequence, and may be the same
+number.
+
 Every request is started before any is waited on - the GraphQL half, the
 issue, its comments and its review comments - so what a person waits for is
 the slowest of them rather than the sum. The GraphQL half is
@@ -1580,7 +1585,7 @@ function thread(url::AbstractString; limit::Int = 10)
     parts = split(url, '/')
     owner_repo = join(parts[4:5], '/')
     num = parts[end]
-    none = (OrderedDict{String,Any}[], OrderedDict{String,Any}[], OrderedDict{String,Any}())
+    none = (OrderedDict{String,Any}[], OrderedDict{String,Any}[], OrderedDict{String,Any}(), Int[])
     act = @async try; activity(url); catch; none; end
     # Not a PR, or no review comments: an `ApiError` is none.
     rcs = @async try
@@ -1592,11 +1597,21 @@ function thread(url::AbstractString; limit::Int = 10)
     ics = @async api_paged("/repos/$owner_repo/issues/$num/comments"; confirm = false)
     body = api_get("/repos/$owner_repo/issues/$num")[1]
     cs = waited(ics)
-    append!(cs, waited(rcs))
+    rs = waited(rcs)
+    append!(cs, rs)
     sort!(cs; by = c -> c["created_at"])
-    commits, events, lines = try; fetch(act); catch; none; end
+    commits, events, lines, settled = try; fetch(act); catch; none; end
+    mark_resolved!(rs, settled)
     cs, events = thread_window(cs, events, limit)
     (body, cs, commits, events, lines)
+end
+
+"Put `resolved` on each review comment whose id is in `ids`."
+function mark_resolved!(rs, ids)
+    for c in rs
+        jint(c, :id, 0) in ids && (c["resolved"] = true)
+    end
+    rs
 end
 
 """The last `limit` comments, and the events left to read with them: a review
@@ -1624,6 +1639,9 @@ And third, how big the pull request's whole change is, as GitHub counts it:
 this is the one request about a single pull request that the thread already
 waits for, and not on the lanes, which would ask it of every row on every
 refresh for a number read off one pane. Empty for an issue.
+
+And fourth, the ids of the review comments in a resolved thread
+([`resolved_ids`](@ref)), for the same reason: it is this request or another.
 
 The commits are empty for an issue, which has no branch. GraphQL rather than
 `/pulls/N/commits`, for one reason that decides it: REST returns commits
@@ -1674,6 +1692,7 @@ function activity(url::AbstractString; n::Int = 30)
         "    reviews(last: \$n, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) { nodes {\n" *
         "      author { login } state submittedAt body url\n" *
         "    } }\n" *
+        "    " * RESOLVED_THREADS * "\n" *
         "  }\n" *
         "  ... on Issue {\n" *
         "    timelineItems(last: 30, itemTypes: [CLOSED_EVENT, REOPENED_EVENT]) { nodes { __typename\n" *
@@ -1683,7 +1702,7 @@ function activity(url::AbstractString; n::Int = 30)
         "  }\n" *
         "} }";
         vars = Dict{String,Any}("u" => String(url), "n" => n))
-    activity_of(d, url)
+    (activity_of(d, url)..., resolved_ids(d))
 end
 
 """The tips a pull request's base has had and may not have now, as shas, for
@@ -2578,6 +2597,23 @@ function review_comments(url::AbstractString; ttl = 300.0)
     cs
 end
 
+"The selection on a pull request that [`resolved_ids`](@ref) reads."
+const RESOLVED_THREADS = "reviewThreads(first: 100) { nodes { isResolved " *
+                         "comments(first: 100) { nodes { databaseId } } } }"
+
+"The ids of the review comments in a resolved thread, off an answer to `RESOLVED_THREADS`."
+function resolved_ids(d)
+    out = Int[]
+    for t in jnodes(jobj(d, :resource), :reviewThreads)
+        jbool(t, :isResolved, false) || continue
+        for c in jnodes(t, :comments)
+            id = jint(c, :databaseId)
+            id === nothing || push!(out, id)
+        end
+    end
+    out
+end
+
 """Which review comments belong to a thread somebody has resolved.
 
 Resolution is a property of the *thread*, and the REST comment carries no trace
@@ -2596,20 +2632,11 @@ function resolved_comments(url::AbstractString; ttl = 300.0)
     key = string("resolved:", url)
     hit = cache_get(key, ttl)
     hit === nothing || return Set{Int}(Int(x) for x in hit[1])
-    out = Int[]
-    try
-        d = gh_graphql(
-            "query(\$u: URI!) { resource(url: \$u) { ... on PullRequest " *
-            "{ reviewThreads(first: 100) { nodes { isResolved " *
-            "comments(first: 100) { nodes { databaseId } } } } } } }";
-            vars = Dict{String,Any}("u" => String(url)))
-        for t in jnodes(jobj(d, :resource), :reviewThreads)
-            jbool(t, :isResolved, false) || continue
-            for c in jnodes(t, :comments)
-                id = jint(c, :databaseId)
-                id === nothing || push!(out, id)
-            end
-        end
+    out = try
+        resolved_ids(gh_graphql(
+            "query(\$u: URI!) { resource(url: \$u) { ... on PullRequest { " *
+            RESOLVED_THREADS * " } } }";
+            vars = Dict{String,Any}("u" => String(url))))
     catch
         return Set{Int}()          # unknown, so nothing is hidden
     end
