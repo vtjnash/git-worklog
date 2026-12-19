@@ -758,15 +758,21 @@ Three things answer it, all read off the mark `e` leaves:
   onto nothing, and what a dropped commit did is in no other view. Each side
   goes to git as a set, `range-diff <base> old new`, never from a merge base
   picked here: a criss-cross history has two, and either alone lets in base
-  commits only the other reaches. **A gone commit the base has is left
-  out** (`leave_landed`): a stacked base is rewritten by its own rebase, so
-  its commit as the old head had it is in no base now and read as this pull
-  request's, dropped (julia#63576). Found in the base the new head stands on
-  by its patch, or by author, author date and subject, since #63576's was
-  changed and not only moved. After the pairing and only from what nothing
-  paired with, never by moving where the old side starts: a commit of its own
-  that landed separately, or by a rebase-merge, would take the pairs under it
-  along. **Ahead of the commits, the whole branch**
+  commits only the other reaches. **The old side leaves out the base it had as
+  well as the one there is** (`branch_moved`'s `former`): a stacked base is rewritten by its own rebase, or squashed into
+  master and its branch deleted, so its commits as the old head had them are in
+  no base now and read as this pull request's, dropped (julia#63576). What the
+  base was is GitHub's to say and is fetched, not stored at the mark
+  (`Events.former_bases`): `BaseRefForcePushedEvent` on the pull request, and
+  `HeadRefForcePushedEvent` on the base's own, since the first is sometimes
+  missing. Then it is reachability. Never by likeness - patch, or author, date
+  and subject, which is what this did for a day (2026-12-18): it missed a base
+  commit squashed or reworded, and it *hid* a commit of the pull request's own
+  that the base had taken changed, or taken and reverted. A row is never left
+  out because something resembles it; a gone commit whose exact patch is in the
+  base keeps its row and says `landed`. Asked only when a commit did not pair
+  unchanged, and when GitHub does not answer the pane says so.
+  **Ahead of the commits, the whole branch**
   (`branch_whole`), because pairing is the wrong grain for a squash or a
   commit rewritten past recognition - gone commits and new ones, and the
   change between them on no row. Base unmoved: the plain diff head to head.

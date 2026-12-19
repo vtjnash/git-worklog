@@ -55,6 +55,7 @@ what apply them.
 | merge, clean (`merge:`) | `load_meta!`    | `MERGE_FRESH` | -            | dropped, re-asked | yes  |
 | merge, CONFLICTING      | `load_meta!`    | `CACHE_FRESH` | `CACHE_KEEP` | shown, re-read   | yes   |
 | pushed (`p`)            | `pushed_nodes`  | -             | -            | local git; not cached | no |
+| what the base was (`bases:`) | `former_bases` | `CACHE_FRESH` | = fresh  | dropped, blocks  | with `p`, where a commit went unpaired |
 | Buildkite jobs, logs    | `bk_jobs`, `bk_log` | 300s, 900s | = fresh     | dropped, blocks  | with the checks |
 | review draft (`review:`) | `review_state` | 60s           | = fresh      | dropped, blocks  | on a write, not a move |
 | forks, head sha         | `owner_forks`, `head_sha` | 1 day | = fresh    | dropped, blocks  | no    |

@@ -582,6 +582,8 @@ end
                          head = newh, base = "master")
 
         W.set_done_mark(u, "2026-09-01T00:00:00Z", old)
+        # A base that has only ever gone forwards, in the cache so as not to ask.
+        W.cache_put(W.Events.bases_key(u, "master"), String[])
         # No checkout pinned yet: the pane names both commits and says how to
         # pin one, because nothing else in the program can answer this.
         ns = W.pushed_nodes(rebased)
@@ -734,12 +736,24 @@ end
         W.set_done_mark(u, "2026-10-05T00:00:00Z", old)
         it = W.Item(url = u, ref = "r#5", repo = "o/r", number = 5, title = "t",
                     head = newh, base = "stackbase", base_sha = b1)
+        # What GitHub says the base has been, in the cache so as not to ask:
+        # the stack's commit as it was is the base's, and no row.
+        W.cache_put(W.Events.bases_key(u, "stackbase"), [strip(g("rev-parse", "stackbase~1"))])
         # Measured from where GitHub last saw the base: the ten are a number
         # in the header, not rows.
         ns = W.pushed_nodes(it)
         @test occursin("onto 11 newer commits", unstyled(ns[1].header))
+        @test !occursin("was 2", unstyled(ns[1].header))
         @test !any(n -> occursin("master work", unstyled(n.header)), ns)
+        @test !any(n -> occursin("the base pr", unstyled(n.header)), ns)
         @test any(n -> occursin("this pr", unstyled(n.header)), ns)
+        @test occursin(string("measured from `", first(strip(g("rev-parse", "stackbase~1")), 8), "`"), ns[1].raw)
+        # With nothing said of it the row is there, by what became of it.
+        W.cache_put(W.Events.bases_key(u, "stackbase"), String[])
+        ns = W.pushed_nodes(it)
+        @test occursin("1 commit, was 2", unstyled(ns[1].header))
+        @test any(n -> startswith(unstyled(n.header), "landed") && occursin("the base pr", unstyled(n.header)), ns)
+        @test occursin("has landed is in the base", ns[1].raw)
         @test occursin(string("`stackbase` at `", first(b1, 8), "`"), ns[1].raw)
         @test W.ensure_base!(main, "o/r", "stackbase"; sha = b1) == b1
         # Without a sha the stale copy is still not the answer; the heads'

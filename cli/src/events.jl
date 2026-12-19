@@ -1686,6 +1686,96 @@ function activity(url::AbstractString; n::Int = 30)
     activity_of(d, url)
 end
 
+"""The tips a pull request's base has had and may not have now, as shas, for
+`p` to know which commits of an old head were the base's: `former` for
+`branch_moved`. Throws when GitHub does not answer.
+
+**GitHub wrote them down**, so nothing is stored at the mark and any head there
+ever was can be asked about. In two places, and neither is enough. On the pull
+request's own timeline, a base that was force-pushed is a
+`BaseRefForcePushedEvent` with the commit before it - sometimes: julia#63464
+and #62939 have force-pushes of their base that it does not say. And a base
+other than a project's main branch is mostly a pull request itself, whose own
+timeline has every head it was force-pushed from, and whose last head outlives
+its branch.
+
+A base that was *changed* - a stack's, when the pull request under this one
+merged and its branch went - is only a name, in one of two events, and what the
+name held is asked after the same way, with the branch if it is still there.
+Every pull request opened from a name, since a backports branch is used for one
+after another.
+
+Of julia's 3104 rows here on 2026-12-18, 105 had a base force-pushed and as many
+again one changed. One request, and another when there is a name. Cached as the
+thread is, since `p` on one row is pressed more than once.
+"""
+function former_bases(url::AbstractString, repo::AbstractString, base::AbstractString)
+    key = bases_key(url, base)
+    hit = cache_get(key, Worklog.CACHE_FRESH[])
+    hit === nothing || return String[String(x) for x in hit[1]]
+    owner, name = split(repo, '/')
+    vars = Dict{String,Any}("o" => String(owner), "r" => String(name))
+    ask(i, n) = (vars["n$i"] = n; vars["q$i"] = string("refs/heads/", n);
+                 "  b$i: ref(qualifiedName: \$q$i) { target { oid } }\n" *
+                 "  p$i: pullRequests(headRefName: \$n$i, last: 20) { nodes { headRefOid isCrossRepository\n" *
+                 "    timelineItems(last: 50, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { nodes {\n" *
+                 "      ... on HeadRefForcePushedEvent { beforeCommit { oid } } } } } }\n")
+    vars["u"] = String(url)
+    d = gh_graphql(
+        "query(\$u: URI!, \$o: String!, \$r: String!, \$n1: String!, \$q1: String!) {\n" *
+        "  resource(url: \$u) { ... on PullRequest {\n" *
+        "  timelineItems(last: 100, itemTypes: [BASE_REF_FORCE_PUSHED_EVENT, BASE_REF_CHANGED_EVENT," *
+        " AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) { nodes { __typename\n" *
+        "    ... on BaseRefForcePushedEvent { beforeCommit { oid } }\n" *
+        "    ... on BaseRefChangedEvent { previousRefName }\n" *
+        "    ... on AutomaticBaseChangeSucceededEvent { oldBase }\n" *
+        "  } } } }\n  repository(owner: \$o, name: \$r) {\n" * ask(1, String(base)) * "} }"; vars = vars)
+    shas, names = bases_of(d)
+    append!(shas, named_tips(jobj(d, :repository), 1))
+    filter!(!=(base), names)
+    if !isempty(names)
+        delete!(vars, "u")
+        asks = join(ask(i, n) for (i, n) in enumerate(names))
+        d = gh_graphql(string("query(\$o: String!, \$r: String!",
+                              (", \$n$i: String!, \$q$i: String!" for i in eachindex(names))...,
+                              ") { repository(owner: \$o, name: \$r) {\n", asks, "} }"); vars = vars)
+        append!(shas, named_tips(jobj(d, :repository), length(names)))
+    end
+    cache_put(key, unique!(shas))
+    shas
+end
+
+"The cache key of `former_bases`: by the base too, which can be changed."
+bases_key(url, base) = string("bases:", url, "@", base)
+
+"The shas in the timeline of `former_bases`'s first answer, and the names."
+function bases_of(d)
+    shas, names = String[], String[]
+    for e in jnodes(jobj(d, :resource), :timelineItems)
+        # Null where GitHub has lost the commit; the others are still said.
+        push!(shas, jstr(jobj(e, :beforeCommit), :oid, ""))
+        push!(names, jstr(e, :previousRefName, ""), jstr(e, :oldBase, ""))
+    end
+    filter!(!isempty, shas), unique!(filter!(!isempty, names))
+end
+
+"Where each of `n` names in an answer is now, and every head of a pull request opened from it."
+function named_tips(r, n::Int)
+    shas = String[]
+    for i in 1:n
+        push!(shas, jstr(jobj(jobj(r, Symbol("b", i)), :target), :oid, ""))
+        for p in jnodes(r, Symbol("p", i))
+            # A fork's branch of the same name was never this one's base.
+            jbool(p, :isCrossRepository, false) === true && continue
+            push!(shas, jstr(p, :headRefOid, ""))
+            for e in jnodes(p, :timelineItems)
+                push!(shas, jstr(jobj(e, :beforeCommit), :oid, ""))
+            end
+        end
+    end
+    filter!(!isempty, shas)
+end
+
 "The answer to [`activity`](@ref)'s query, read into its two lists and the size."
 function activity_of(d, url::AbstractString)
     r = jobj(d, :resource)

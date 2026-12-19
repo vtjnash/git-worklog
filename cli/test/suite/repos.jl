@@ -336,83 +336,192 @@ end
     @test occursin("the change, amended", mv.text)
 end
 
-@testset "a rewritten base's old commits are not the pull request's, gone" begin
-    # julia#63576: the base is another pull request's branch, rebased along
-    # with this one, so its commit as it stood at the mark is in no base now.
-    root = mktempdir(); main = joinpath(root, "main"); mkpath(main)
+"""A checkout to make histories in: `g` runs git in it, `commit(file, text,
+message)` and `sha(rev)` answer with a sha, and `rewound(branch, at)` puts a
+branch somewhere and checks it out."""
+function history()
+    main = joinpath(mktempdir(), "main"); mkpath(main)
     g(a...) = W.git(main, a...)
-    sha(r) = String(strip(g("rev-parse", r)))
+    sha(r = "HEAD") = String(strip(g("rev-parse", r)))
     commit(f, txt, m) = (write(joinpath(main, f), txt); g("add", f);
-                         g("commit", "--quiet", "-m", m); sha("HEAD"))
+                         g("commit", "--quiet", "-m", m); sha())
+    rewound(b, at) = g("checkout", "--quiet", "-B", b, at)
     g("init", "--quiet", "--initial-branch=master", ".")
     g("config", "user.email", "me@example.com"); g("config", "user.name", "Me")
     commit("a", "x\n", "root")
-    g("checkout", "--quiet", "-b", "stack")
-    commit("b", "one\n", "base one"); b2 = commit("c", "two\n", "base two")
-    g("checkout", "--quiet", "-b", "pr")
+    (; main, g, sha, commit, rewound)
+end
+
+# The rows of a range-diff: its mark and its subject.
+rangerows(txt) = [(String(m[3]), String(m[6])) for l in split(txt, '\n')
+                  for m in (match(W.RANGE_PAIR, l),) if m !== nothing]
+
+@testset "a rewritten base's old commits are not the pull request's, gone" begin
+    # julia#63576: the base is another pull request's branch, rebased along
+    # with this one, so its commits as they stood at the mark are in no base
+    # now. GitHub has the tip it was force-pushed from.
+    (; main, g, sha, commit, rewound) = history()
+    rewound("stack", "master")
+    commit("b", "one\n", "base one"); was = commit("c", "two\n", "base two")
+    rewound("pr", "stack")
     commit("p", "p\n", "this pr"); old = commit("q", "q\n", "this pr too")
     g("checkout", "--quiet", "master"); commit("a", "x\ny\n", "master moves")
-    g("checkout", "--quiet", "stack"); g("rebase", "--quiet", "master")
-    g("checkout", "--quiet", "pr")
-    g("rebase", "--quiet", "--onto", "stack", b2)
-    new = commit("q", "Q\n", "fixup")
-    g("reset", "--quiet", "--soft", "HEAD~2"); g("commit", "--quiet", "-m", "this pr too")
-    new = sha("HEAD")
 
-    mv = W.branch_moved(main, old, new; base = "stack")
-    @test mv.kind === :range && mv.moved == 3
-    @test (mv.then, mv.now, mv.landed) == (2, 2, 2) && mv.stood == b2
-    @test !occursin("base one", mv.text) && !occursin("base two", mv.text)
-    @test occursin("this pr", mv.text)
-    # Nor is the base's old commit something the whole branch used to do.
-    whole = W.branch_whole(main, old, new; base = "stack", moved = mv.moved, stood = mv.stood)
+    # Whatever the base did to its commits: moved, one changed, one given
+    # another patch and another subject, the two squashed, or one dropped.
+    for (n, remake) in enumerate((
+            () -> g("cherry-pick", was * "~1", was),
+            () -> (commit("b", "one\nand more\n", "base one"); g("cherry-pick", was)),
+            () -> (commit("b", "ONE\n", "base one, again"); g("cherry-pick", was)),
+            () -> (g("cherry-pick", "-n", was * "~1", was); g("commit", "--quiet", "-m", "both")),
+            () -> g("cherry-pick", was)))
+        rewound("stack$n", "master"); remake()
+        rewound("pr$n", "stack$n"); g("cherry-pick", old * "~1", old)
+        new = sha()
+        mv = W.branch_moved(main, old, new; base = "stack$n", former = [was])
+        @test rangerows(mv.text) == [("=", "this pr"), ("=", "this pr too")]
+        @test (mv.kind, mv.then, mv.now, mv.stood) == (:range, 2, 2, was) && isempty(mv.landed)
+        # Nor is what they did something the whole branch used to do.
+        whole = W.branch_whole(main, old, new; base = "stack$n", moved = mv.moved, stood = mv.stood)
+        @test whole.kind === :range && isempty(strip(whole.text))
+        # With nobody to say what the base was, they are gone - landed, where
+        # the base has the patch - and never left out on a likeness.
+        mv = W.branch_moved(main, old, new; base = "stack$n")
+        @test mv.then == 4 && mv.stood == "" && W.base_matters(mv)
+        @test count(r -> r[1] == "<", rangerows(mv.text)) == 2
+        @test length(mv.landed) == (2, 1, 1, 0, 1)[n]
+    end
+
+    # A base that only went back has gained nothing, and it moved: the plain
+    # diff would say this branch took the base's commits out.
+    rewound("back", "stack~2"); rewound("prb", "back"); g("cherry-pick", old * "~1", old)
+    mv = W.branch_moved(main, old, sha(); base = "back", former = [was])
+    @test (mv.moved, mv.then, mv.stood) == (0, 2, was)
+    whole = W.branch_whole(main, old, sha(); base = "back", moved = mv.moved, stood = mv.stood)
+    @test whole.kind === :range && isempty(strip(whole.text))
+
+    # A change of this branch's own, in the same push, is all that is left.
+    rewound("prc", "stack2"); g("cherry-pick", old * "~1"); new = commit("q", "Q\n", "this pr too")
+    mv = W.branch_moved(main, old, new; base = "stack2", former = [was])
+    whole = W.branch_whole(main, old, new; base = "stack2", moved = mv.moved, stood = mv.stood)
     @test occursin("    -+q", whole.text) && occursin("    ++Q", whole.text)
     @test !occursin("one", whole.text) && !occursin("two", whole.text)
 
-    # Changed by the base's rebase as well as moved, as #63576's was: the
-    # patch is another, and the author, date and subject are what it keeps.
-    g("checkout", "--quiet", "-B", "stack3", "master")
-    g("cherry-pick", b2 * "~1"); write(joinpath(main, "b"), "ONE\n"); g("add", "b")
-    g("commit", "--quiet", "--amend", "--no-edit"); g("cherry-pick", b2)
-    g("checkout", "--quiet", "-b", "pr7"); g("cherry-pick", old * "~1", old)
-    mv = W.branch_moved(main, old, sha("HEAD"); base = "stack3")
-    @test (mv.then, mv.now, mv.landed, mv.stood) == (2, 2, 2, b2)
-    whole = W.branch_whole(main, old, sha("HEAD"); base = "stack3", moved = mv.moved, stood = mv.stood)
+    # The base rewritten and this branch not yet rebased: both sides have its
+    # old commits, as GitHub lists them, and they pair.
+    rewound("prd", old); g("commit", "--quiet", "--amend", "-m", "reworded")
+    mv = W.branch_moved(main, old, sha(); base = "stack1", former = [was])
+    @test (mv.then, mv.now, mv.stood) == (4, 4, "") && !("<" in first.(rangerows(mv.text)))
+    # A tip that has the whole old head is what it went into, not what it was
+    # on; one that is not here says nothing.
+    rewound("pre", "stack1"); g("cherry-pick", old * "~1", old)
+    mv = W.branch_moved(main, old, sha(); base = "stack1", former = [old, "1" ^ 40])
+    @test (mv.then, mv.stood) == (4, "")
+
+    # A merge on the base's old branch is the base's as well.
+    rewound("s", "stack~1"); g("merge", "--quiet", "--no-ff", "-m", "a merge", "master")
+    was = commit("c", "two\n", "base two")
+    rewound("prm", "s"); old = commit("p", "p\n", "this pr")
+    rewound("prn", "stack1"); g("cherry-pick", old)
+    mv = W.branch_moved(main, old, sha(); base = "stack1", former = [was])
+    @test (mv.then, mv.now, mv.stood) == (1, 1, was)
+    whole = W.branch_whole(main, old, sha(); base = "stack1", moved = mv.moved, stood = mv.stood)
     @test isempty(strip(whole.text))
 
-    # Written again, with another subject, it is missed and says gone; the one
-    # over it, only moved, does not. The whole has no one commit to stand on.
-    g("checkout", "--quiet", "-B", "stack2", "master")
-    commit("b", "ONE\n", "base one, again"); g("cherry-pick", b2)
-    g("checkout", "--quiet", "-b", "pr2")
-    g("cherry-pick", old * "~1", old)
-    mv = W.branch_moved(main, old, sha("HEAD"); base = "stack2")
-    @test (mv.then, mv.now, mv.landed, mv.stood) == (3, 2, 1, "")
-    @test occursin(" < -:  ------- base one", mv.text) && !occursin("base two", mv.text)
+    # Two merge bases with the base there is, and the old one in neither of
+    # git's choosing: both the new head and the base merged a third branch.
+    rewound("third", "stack~2"); commit("t", "t\n", "third")
+    g("checkout", "--quiet", "stack1"); g("merge", "--quiet", "--no-ff", "-m", "base takes it", "third")
+    g("checkout", "--quiet", "prn"); g("merge", "--quiet", "--no-ff", "-m", "pr takes it", "third")
+    @test length(W.merge_bases(main, "stack1", "prn")) == 2
+    mv = W.branch_moved(main, old, sha("prn"); base = "stack1", former = [was])
+    @test rangerows(mv.text) == [("=", "this pr")]
+end
 
-    # This pull request's own second commit landed by itself, and the first
-    # was changed as it was rebased: the first still pairs.
-    g("checkout", "--quiet", "-B", "pr3", "stack~2")
-    o1 = commit("p", "1\n2\n3\n4\n5\n6\n", "mine"); o2 = commit("q", "q\n", "landed")
-    g("checkout", "--quiet", "-B", "trunk", "stack~2"); commit("a", "z\n", "other")
-    unlanded = sha("HEAD"); g("cherry-pick", o2)
-    g("checkout", "--quiet", "-b", "pr4")
-    n1 = commit("p", "1\n2\n3\n4\n5\n7\n", "mine")
-    mv = W.branch_moved(main, o2, n1; base = "trunk")
-    @test (mv.then, mv.now, mv.landed, mv.stood) == (1, 1, 1, "")
-    @test occursin(r" ! 1:  \S+ mine", mv.text) && !occursin("landed", mv.text)
+@testset "a commit the base has is named for it, and one it has changed is still gone" begin
+    (; main, g, sha, commit, rewound) = history()
+    rewound("pr", "master")
+    write(joinpath(main, "g"), "g\n"); g("add", "g")
+    c1 = commit("f", "f\n", "mine"); c2 = commit("q", "q\n", "mine too")
+
+    # Landed by itself, as it was.
+    rewound("trunk", "master"); commit("a", "z\n", "other"); unlanded = sha()
+    g("cherry-pick", c1)
+    rewound("pr1", "trunk"); g("cherry-pick", c2)
+    mv = W.branch_moved(main, c2, sha(); base = "trunk")
+    @test rangerows(mv.text) == [("<", "mine"), ("=", "mine too")] && mv.landed == [c1]
+    ns = W.rangediff_nodes(W.lone_patches(main, mv.text); landed = mv.landed)
+    @test startswith(unstyled(ns[1].header), "landed") && occursin("+f", ns[1].raw)
+    # Landed and taken out again there: still a row, and still in the whole.
+    g("checkout", "--quiet", "trunk"); g("revert", "--no-edit", "HEAD")
+    rewound("pr2", "trunk"); g("cherry-pick", c2)
+    mv = W.branch_moved(main, c2, sha(); base = "trunk")
+    @test ("<", "mine") in rangerows(mv.text)
+    @test occursin("f", W.branch_whole(main, c2, sha(); base = "trunk", moved = mv.moved).text)
+
+    # Landed without one of its files, by the same author at the same time
+    # under the same subject: what is missing was lost, so it did not land.
+    rewound("part", unlanded); g("cherry-pick", c1)
+    g("rm", "--quiet", "g"); g("commit", "--quiet", "--amend", "--no-edit")
+    rewound("pr3", "part"); g("cherry-pick", c2)
+    mv = W.branch_moved(main, c2, sha(); base = "part")
+    @test rangerows(mv.text) == [("<", "mine"), ("=", "mine too")] && isempty(mv.landed)
+    @test occursin("    -+g", W.branch_whole(main, c2, sha(); base = "part", moved = mv.moved).text)
+
     # The base has it but the new head is not on that: taken off by a push.
-    g("checkout", "--quiet", "-B", "pr5", unlanded)
-    n2 = commit("p", "1\n2\n3\n4\n5\n7\n", "mine")
-    mv = W.branch_moved(main, o2, n2; base = "trunk")
-    @test mv.landed == 0 && occursin(" < -:  ------- landed", mv.text)
+    rewound("trunk2", unlanded); g("cherry-pick", c1)
+    rewound("pr4", unlanded); g("cherry-pick", c2)
+    mv = W.branch_moved(main, c2, sha(); base = "trunk2")
+    @test rangerows(mv.text)[1] == ("<", "mine") && isempty(mv.landed)
     # Merged by rebase, the base has every patch, and the pairs stay pairs.
-    g("checkout", "--quiet", "-B", "pr6", "trunk~1"); g("cherry-pick", o1, o2)
-    n3 = sha("HEAD")
-    g("checkout", "--quiet", "-B", "trunk2", "trunk~1")
-    commit("a", "zz\n", "more"); g("cherry-pick", o1, o2)
-    mv = W.branch_moved(main, o2, n3; base = "trunk2")
-    @test (mv.then, mv.now, mv.landed) == (2, 2, 0) && count(" = ", mv.text) == 2
+    rewound("pr5", unlanded); g("cherry-pick", c1, c2); new = sha()
+    rewound("trunk3", unlanded); commit("a", "zz\n", "more"); g("cherry-pick", c1, c2)
+    mv = W.branch_moved(main, c2, new; base = "trunk3")
+    @test first.(rangerows(mv.text)) == ["=", "="] && !W.base_matters(mv)
+
+    # One landed beside a commit of its own that was dropped, on two sides of
+    # a merge: neither stands in for the other, and both are rows.
+    rewound("one", "master"); x = commit("x", "x\n", "dropped"); t = commit("t", "t\n", "landed t")
+    rewound("two", "master"); s = commit("s", "s\n", "landed s")
+    g("merge", "--quiet", "--no-ff", "-m", "joined", "one"); old = commit("l", "l\n", "last")
+    rewound("trunk4", unlanded); g("cherry-pick", s, t)
+    rewound("pr6", "trunk4"); g("cherry-pick", old)
+    mv = W.branch_moved(main, old, sha(); base = "trunk4")
+    @test ("<", "dropped") in rangerows(mv.text) && !(x in mv.landed) && length(mv.landed) == 2
+    @test occursin("    -+x", W.branch_whole(main, old, sha(); base = "trunk4", moved = mv.moved).text)
+end
+
+@testset "what the base has been, off GitHub's answer" begin
+    J(s) = W.JSON.parse(s)
+    d = J("""{"resource": {"timelineItems": {"nodes": [
+        {"__typename": "BaseRefForcePushedEvent", "beforeCommit": {"oid": "aaa"}},
+        {"__typename": "BaseRefForcePushedEvent", "beforeCommit": null},
+        {"__typename": "BaseRefChangedEvent", "previousRefName": "stack"},
+        {"__typename": "AutomaticBaseChangeSucceededEvent", "oldBase": "stack"},
+        {"__typename": "AutomaticBaseChangeSucceededEvent", "oldBase": "under"}]}}}""")
+    @test W.Events.bases_of(d) == (["aaa"], ["stack", "under"])
+    @test W.Events.bases_of(J("""{"resource": null}""")) == (String[], String[])
+    # A branch that went with its merge is every head of its pull requests, and
+    # not a fork's of the same name.
+    r = J("""{"b1": null, "p1": {"nodes": [{"headRefOid": "bbb", "isCrossRepository": false,
+                                          "timelineItems": {"nodes": [{"beforeCommit": {"oid": "b0"}},
+                                                                      {"beforeCommit": null}]}},
+                                         {"headRefOid": "fff", "isCrossRepository": true}]},
+              "b2": {"target": {"oid": "ccc"}}, "p2": {"nodes": []}}""")
+    @test W.Events.named_tips(r, 2) == ["bbb", "b0", "ccc"]
+end
+
+@testset "commits are brought here by sha, without the ones nobody has" begin
+    (; main, g, sha, commit, rewound) = history()
+    bare = joinpath(dirname(main), "o.git"); W.git(dirname(main), "clone", "--quiet", "--bare", main, bare)
+    clone = joinpath(dirname(main), "clone"); W.git(dirname(main), "clone", "--quiet", bare, clone)
+    g("remote", "add", "origin", bare)
+    shas = [(rewound("b$i", "master"); commit("b", "$i\n", "tip $i")) for i in 1:2]
+    g("push", "--quiet", "origin", "b1:refs/keep/b1", "b2:refs/keep/b2")
+    @test isempty(W.have_commits(clone, shas))
+    @test W.ensure_shas!(clone, "o/r", [shas[1], "1" ^ 40, "--all", shas[2]]) == shas
+    @test W.have_commits(clone, [shas; "1" ^ 40]) == shas
+    @test isempty(W.ensure_shas!(clone, "o/r", String[]))
 end
 
 @testset "a squash is the whole branch then against now, and each gone commit is its own diff" begin

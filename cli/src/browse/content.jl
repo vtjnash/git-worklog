@@ -1646,9 +1646,10 @@ const RANGE_PAIR =
 The same grain the diff pane uses for hunks and for the same reason: a commit is
 the unit you move between with `n`/`N`, and a rebase of forty is forty things to
 walk rather than one wall of text. A commit the rebase left alone folds to its
-header, which is all anybody wants of it.
+header, which is all anybody wants of it. One of the gone ones that is in
+`landed` says that instead: it is not in the branch, and it was not lost.
 """
-function rangediff_nodes(txt::AbstractString)
+function rangediff_nodes(txt::AbstractString; landed::Vector{String} = String[])
     txt, ctl = inert(txt)
     ns, buf = Node[], String[]
     flush!() = if !isempty(ns) && !isempty(buf)
@@ -1668,6 +1669,7 @@ function rangediff_nodes(txt::AbstractString)
         oldsha, mark = something(m[2]), something(m[3])
         newsha, subj = something(m[5]), something(m[6])
         (col, what) = something(range_mark(first(mark)), (Face(), String(mark)))
+        mark == "<" && any(s -> startswith(s, oldsha), landed) && ((col, what) = (THEME.settled, "landed"))
         # Which sha to show: the one that still exists. A commit the rebase
         # dropped has no new sha and a commit it added has no old one, and
         # `-------` is not something to put in front of a subject line.
@@ -1822,8 +1824,21 @@ function pushed_nodes(it::Item; from::Union{Nothing,AbstractString} = nothing,
     # here: it is one more round trip, and it is worth it exactly when there is
     # a range to measure.
     base = ensure_base!(repo, it.repo, it.base; sha = it.base_sha)
+    unasked = ""          # why GitHub did not say what the base has been
     mv = try
-        branch_moved(repo, old, new; base = base)
+        m = branch_moved(repo, old, new; base = base)
+        # What the base was then, asked only where it can matter: a rebase
+        # whose commits all pair unchanged has no base's commit among them.
+        if !isempty(base) && !islocal(it) && base_matters(m)
+            former = try
+                ensure_shas!(repo, it.repo, Events.former_bases(it.url, it.repo, it.base))
+            catch e
+                unasked = first(sprint(showerror, e), 200)
+                String[]
+            end
+            isempty(former) || (m = branch_moved(repo, old, new; base = base, former = former))
+        end
+        m
     catch e
         return [failednode("could not diff the two heads", git_said(e))]
     end
@@ -1871,15 +1886,22 @@ function pushed_nodes(it::Item; from::Union{Nothing,AbstractString} = nothing,
                               string("`", it.base, "` at `", first(base, 8), "`"),
                               ", so the base's own commits are the number above ",
                               "rather than rows in the list.",
-                              mv.landed == 0 ? "" :
-                              string(" The base was rewritten too, or took a commit from ",
-                                     "here: ", mv.landed, " of the old side's ",
-                                     mv.landed == 1 ? "is" : "are",
-                                     " in it as another commit now, and left out."))), :md, false)
+                              isempty(mv.stood) ? "" :
+                              string(" The base the old head stood on is not in it any more - ",
+                                     "rewritten, or merged as something else - so the old side is ",
+                                     "measured from `", first(mv.stood, 8), "`, where GitHub has ",
+                                     "the base as having been."),
+                              isempty(unasked) ? "" :
+                              string(" GitHub did not say whether that was rewritten, so a commit ",
+                                     "here that is gone may be the base's: ", unasked),
+                              isempty(mv.landed) ? "" :
+                              string(" A commit that has landed is in the base as another commit, ",
+                                     "with the same patch; what the base has done to it since is ",
+                                     "not looked into."))), :md, false)
     lead.meta["src"] = string(first(old, 8), " → ", first(new, 8))
     lead.meta["url"] = files_link(it)
     ns = kind === :diff ? hunk_nodes(txt, files_link(it); head = new) :
-                          rangediff_nodes(lone_patches(repo, txt))
+                          rangediff_nodes(lone_patches(repo, txt); landed = mv.landed)
     isempty(ns) && (ns = [Node("no textual change", "", :plain, true)])
     kind === :range && pushfirst!(ns, whole_node(repo, old, new, base, mv, txt))
     # The one commit added is the head now, and its message says what it was.
